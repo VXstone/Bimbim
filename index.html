@@ -1,0 +1,296 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Bimbim – 24 Stunden öV</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+/* VOICE: verspielt, aber präzis wie eine Abfahrtstafel
+   IDEA: SBB-Abfahrtsanzeiger + Bahnhofsuhr, 24h-Countdown
+   PICTURE: Karte mit der gefahrenen Route, darunter die Tafel
+   COLOUR/TYPE: Tafel-Blau #1b2a5c, weisse Schrift, Signalrot #eb0000; Inter
+   LAYOUT: Kopf mit Uhr+Score, Karte, Tafel; Setup als ein Panel */
+:root{color-scheme:light dark;--bg:light-dark(#f3f4f6,#0d1117);--card:light-dark(#fff,#161b22);--ink:light-dark(#111,#e6e6e6);--mute:light-dark(#666,#9aa);--board:#1b2a5c;--red:#eb0000;--line:light-dark(#ddd,#30363d)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 Inter,system-ui,sans-serif}
+header{background:var(--red);color:#fff;padding:10px 16px;display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+header h1{margin:0;font-size:24px;font-weight:800;letter-spacing:-.5px}
+header .sub{font-size:13px;opacity:.9}
+.stats{margin-left:auto;display:flex;gap:14px;flex-wrap:wrap}
+.stat{text-align:right}.stat b{display:block;font-size:20px;font-variant-numeric:tabular-nums;white-space:nowrap}.stat span{font-size:12px;opacity:.9}
+main{max-width:1100px;margin:0 auto;padding:12px;display:grid;gap:12px}
+#map{height:min(45vh,420px);border-radius:12px;border:1px solid var(--line)}
+.panel{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px}
+.panel h2{margin:0 0 8px;font-size:18px}
+label{font-size:14px;color:var(--mute)}
+input[type=text],input[type=datetime-local]{width:100%;font:16px Inter,sans-serif;padding:10px 12px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink)}
+.sugg{list-style:none;margin:4px 0 0;padding:0;border:1px solid var(--line);border-radius:8px;overflow:hidden}
+.sugg:empty{display:none}
+.sugg li{padding:10px 12px;cursor:pointer;border-top:1px solid var(--line)}.sugg li:first-child{border-top:0}
+.sugg li:hover,.sugg li:focus{background:var(--bg)}
+.modes{display:flex;flex-wrap:wrap;gap:8px;margin:6px 0 4px}
+.chip{display:flex;align-items:center;gap:6px;padding:8px 12px;border:1px solid var(--line);border-radius:999px;cursor:pointer;min-height:44px;color:var(--ink);font-size:15px}
+.chip input{accent-color:var(--red);width:18px;height:18px}
+.row{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(min(260px,100%),1fr));margin-bottom:12px}
+button{font:600 15px Inter,sans-serif;border:0;border-radius:8px;padding:11px 16px;min-height:44px;cursor:pointer;background:var(--red);color:#fff}
+button.sec{background:transparent;color:var(--ink);border:1px solid var(--line)}
+button:disabled{opacity:.4;cursor:default}
+button:focus-visible,.chip:focus-within,li:focus-visible{outline:3px solid #2b6cff;outline-offset:2px}
+.board{background:var(--board);color:#fff;border-radius:12px;overflow:hidden}
+.board .bh{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:12px 14px;flex-wrap:wrap}
+.board .bh h2{margin:0;font-size:20px}
+.board .bh small{opacity:.8;font-size:13px}
+.dep{display:grid;grid-template-columns:58px 64px 1fr auto;gap:10px;align-items:center;padding:10px 14px;border-top:1px solid #ffffff22;cursor:pointer}
+.dep:hover,.dep:focus{background:#ffffff14}
+.dep .t{font-weight:800;font-variant-numeric:tabular-nums;font-size:18px}
+.badge{display:inline-block;background:#fff;color:var(--board);font-weight:800;font-size:13px;border-radius:4px;padding:2px 6px;white-space:nowrap;text-align:center}
+.badge.b{background:#ffd200}.badge.t{background:#9cd3ff}.badge.s{background:#7ad1c4}.badge.c{background:#e6b3ff}
+.dep .to{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dep .pl{font-size:13px;opacity:.75;white-space:nowrap}
+.stop{display:grid;grid-template-columns:58px 1fr auto;gap:10px;padding:10px 14px;border-top:1px solid #ffffff22;cursor:pointer;align-items:center}
+.stop:hover,.stop:focus{background:#ffffff14}
+.stop.off{opacity:.35;cursor:not-allowed}
+.stop .km{font-size:13px;opacity:.8;white-space:nowrap}
+.msg{padding:14px;opacity:.85}
+.log{list-style:none;margin:0;padding:0;font-size:14px}
+.log li{padding:8px 0;border-top:1px solid var(--line);display:grid;grid-template-columns:auto 1fr auto;gap:10px}
+.log li:first-child{border-top:0}
+.log .tt{font-variant-numeric:tabular-nums;color:var(--mute);white-space:nowrap}
+.end{text-align:center}
+.end .big{font-size:clamp(40px,10vw,64px);font-weight:800;color:var(--red);line-height:1.05}
+.actions{display:flex;gap:8px;flex-wrap:wrap}
+.foot{font-size:13px;color:var(--mute);text-align:center;padding:8px}
+.foot a{color:inherit}
+.hidden{display:none!important}
+.spin{display:inline-block;width:14px;height:14px;border:2px solid #fff6;border-top-color:#fff;border-radius:50%;animation:r 1s linear infinite;vertical-align:-2px}
+@keyframes r{to{transform:rotate(360deg)}}
+@media(prefers-reduced-motion:reduce){.spin{animation:none}}
+@media(max-width:600px){.stats{margin-left:0;width:100%;justify-content:space-between}.stat{text-align:left}.dep{grid-template-columns:50px 56px 1fr}.dep .pl{display:none}}
+</style>
+</head>
+<body>
+<header>
+  <div><h1>Bimbim</h1><div class="sub">Wie weit kommst du in 24 Stunden mit dem Schweizer öV?</div></div>
+  <div class="stats">
+    <div class="stat"><b id="sClock">--:--</b><span id="sDay">Spielzeit</span></div>
+    <div class="stat"><b id="sLeft">24:00</b><span>übrig</span></div>
+    <div class="stat"><b id="sDist">0 km</b><span>Luftlinie vom Start</span></div>
+    <div class="stat"><b id="sTot">0 km</b><span>gefahren · <i id="sLegs">0</i> Fahrten</span></div>
+  </div>
+</header>
+<main>
+  <div id="map"></div>
+
+  <section class="panel" id="setup">
+    <h2>Neue Fahrt</h2>
+    <div class="row">
+      <div>
+        <label for="q">Starthaltestelle</label>
+        <input type="text" id="q" placeholder="z.B. Köniz, Zentrum" autocomplete="off">
+        <ul class="sugg" id="sugg"></ul>
+        <div id="picked" style="margin-top:6px;font-weight:600"></div>
+      </div>
+      <div>
+        <label for="dt">Startzeit</label>
+        <input type="datetime-local" id="dt">
+      </div>
+    </div>
+    <label>Verkehrsmittel</label>
+    <div class="modes" id="modes"></div>
+    <label class="chip" style="display:inline-flex;margin:4px 0 12px"><input type="checkbox" id="regio"> Nur Regionalverkehr (keine IC, IR, EC, ICE, TGV, RJX, Nachtzüge)</label>
+    <div class="actions"><button id="go" disabled>Start</button><button class="sec hidden" id="resume">Letzte Fahrt fortsetzen</button></div>
+  </section>
+
+  <section class="board hidden" id="board"></section>
+
+  <section class="panel hidden" id="endp"></section>
+
+  <section class="panel hidden" id="logp">
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
+      <h2>Fahrtenbuch</h2>
+      <div class="actions"><button class="sec" id="undo">Letzte Fahrt rückgängig</button><button class="sec" id="stopNow">Fahrt beenden</button><button class="sec" id="reset">Neu</button></div>
+    </div>
+    <ul class="log" id="log"></ul>
+  </section>
+  <div class="foot">Fahrplandaten: <a href="https://transport.opendata.ch" target="_blank" rel="noopener">transport.opendata.ch</a> (opentransportdata.swiss) · Karte © swisstopo · Idee: <a href="https://edjefferson.com/dingding/" target="_blank" rel="noopener">Ding Ding</a></div>
+</main>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script>
+{
+const API='https://transport.opendata.ch/v1/';
+const MODES=[['train','Zug'],['tram','Tram'],['bus','Bus'],['ship','Schiff'],['cableway','Seilbahn']];
+const LONG=/^(IC|ICN|IR|EC|ICE|TGV|RJ|RJX|EN|NJ|IRE|PE|EXT|ECE)$/i;
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const hm=ts=>new Date(ts*1000).toLocaleTimeString('de-CH',{hour:'2-digit',minute:'2-digit'});
+const dd=ts=>new Date(ts*1000).toLocaleDateString('de-CH',{weekday:'short',day:'numeric',month:'numeric'});
+const pad=n=>String(n).padStart(2,'0');
+function km(a,b){const R=6371,r=Math.PI/180,dLa=(b.lat-a.lat)*r,dLo=(b.lon-a.lon)*r;const h=Math.sin(dLa/2)**2+Math.cos(a.lat*r)*Math.cos(b.lat*r)*Math.sin(dLo/2)**2;return 2*R*Math.asin(Math.sqrt(h))}
+const coord=c=>c&&c.x!=null&&c.y!=null?{lat:c.x,lon:c.y}:null;
+
+let S=null; // state
+let picked=null, deps=[], chosen=null, busy=false;
+
+// ---------- map
+const map=L.map('map',{zoomSnap:.5}).setView([46.8,8.2],7.5);
+L.tileLayer('https://wmts.geo.admin.ch/1.0.0/ch.swisstopo.pixelkarte-grau/default/current/3857/{z}/{x}/{y}.jpeg',{maxZoom:18,attribution:'© swisstopo'}).addTo(map);
+const routeLayer=L.layerGroup().addTo(map), previewLayer=L.layerGroup().addTo(map);
+function drawRoute(){
+  routeLayer.clearLayers();
+  if(!S)return;
+  const pts=[];
+  S.legs.forEach(l=>{const p=l.path.filter(Boolean).map(c=>[c.lat,c.lon]);if(p.length>1)L.polyline(p,{color:'#eb0000',weight:4,opacity:.85}).addTo(routeLayer);pts.push(...p)});
+  if(S.start.c)L.circleMarker([S.start.c.lat,S.start.c.lon],{radius:7,color:'#1b2a5c',fillColor:'#fff',fillOpacity:1,weight:3}).bindTooltip('Start: '+S.start.name).addTo(routeLayer);
+  if(S.pos.c)L.circleMarker([S.pos.c.lat,S.pos.c.lon],{radius:8,color:'#fff',fillColor:'#eb0000',fillOpacity:1,weight:3}).bindTooltip(S.pos.name).addTo(routeLayer);
+  if(pts.length>1)map.fitBounds(pts,{padding:[30,30],maxZoom:13});else if(S.pos.c)map.setView([S.pos.c.lat,S.pos.c.lon],12);
+}
+
+// ---------- setup
+$('modes').innerHTML=MODES.map(([v,n])=>`<label class="chip"><input type="checkbox" value="${v}" ${v==='bus'?'checked':''}> ${n}</label>`).join('');
+{const d=new Date();d.setMinutes(0,0,0);d.setHours(d.getHours()+1);$('dt').value=`${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}T${pad(d.getHours())}:00`}
+let qT;
+$('q').addEventListener('input',()=>{clearTimeout(qT);const v=$('q').value.trim();if(v.length<2){$('sugg').innerHTML='';return}qT=setTimeout(()=>suggest(v),250)});
+async function suggest(v){
+  try{const r=await fetch(API+'locations?type=station&query='+encodeURIComponent(v));const j=await r.json();
+    const st=(j.stations||[]).filter(s=>s.id);
+    $('sugg').innerHTML=st.slice(0,8).map((s,i)=>`<li tabindex="0" data-i="${i}">${esc(s.name)}</li>`).join('');
+    $('sugg').querySelectorAll('li').forEach(li=>{const f=()=>{const s=st[+li.dataset.i];picked={id:s.id,name:s.name,c:coord(s.coordinate)};$('picked').textContent='✓ '+s.name;$('sugg').innerHTML='';$('q').value=s.name;checkGo();if(picked.c)map.setView([picked.c.lat,picked.c.lon],12)};li.onclick=f;li.onkeydown=e=>{if(e.key==='Enter')f()}});
+  }catch(e){$('sugg').innerHTML='<li>Keine Verbindung zur Fahrplan-API</li>'}
+}
+const selModes=()=>[...$('modes').querySelectorAll('input:checked')].map(i=>i.value);
+const checkGo=()=>{$('go').disabled=!(picked&&selModes().length)};
+$('modes').addEventListener('change',checkGo);
+$('go').onclick=()=>{
+  const t=Math.floor(new Date($('dt').value).getTime()/1000);
+  if(!t)return;
+  S={start:picked,pos:picked,t0:t,now:t,end:t+86400,modes:selModes(),regio:$('regio').checked,legs:[],done:false,maxD:0};
+  save();show();
+};
+$('resume').onclick=()=>{S=load();show()};
+$('reset').onclick=()=>{S=null;save();show()};
+$('stopNow').onclick=()=>{if(S){S.done=true;save();show()}};
+$('undo').onclick=()=>{if(!S||!S.legs.length)return;const l=S.legs.pop();S.pos=l.from;S.now=l.dep;S.done=false;recompute();save();show()};
+
+function save(){try{S?localStorage.setItem('bimbim',JSON.stringify(S)):localStorage.removeItem('bimbim')}catch(e){}}
+function load(){try{return JSON.parse(localStorage.getItem('bimbim'))}catch(e){return null}}
+if(load())$('resume').classList.remove('hidden');
+
+function recompute(){S.maxD=0;S.tot=0;S.legs.forEach(l=>{S.tot+=l.km;if(l.to.c&&S.start.c)S.maxD=Math.max(S.maxD,km(S.start.c,l.to.c))})}
+const curD=()=>S&&S.pos.c&&S.start.c?km(S.start.c,S.pos.c):0;
+
+// ---------- header
+function stats(){
+  if(!S){$('sClock').textContent='--:--';$('sDay').textContent='Spielzeit';$('sLeft').textContent='24:00';$('sDist').textContent='0 km';$('sTot').textContent='0 km';$('sLegs').textContent='0';return}
+  $('sClock').textContent=hm(S.now);$('sDay').textContent=dd(S.now);
+  const left=Math.max(0,S.end-S.now);$('sLeft').textContent=`${pad(Math.floor(left/3600))}:${pad(Math.floor(left%3600/60))}`;
+  $('sDist').textContent=curD().toFixed(1)+' km';$('sTot').textContent=(S.tot||0).toFixed(0)+' km';$('sLegs').textContent=S.legs.length;
+}
+
+// ---------- main view
+function show(){
+  stats();drawRoute();previewLayer.clearLayers();
+  const on=!!S;
+  $('setup').classList.toggle('hidden',on);$('logp').classList.toggle('hidden',!on);
+  $('board').classList.toggle('hidden',!on||S.done);$('endp').classList.toggle('hidden',!on||!S.done);
+  if(!on){if(load())$('resume').classList.remove('hidden');else $('resume').classList.add('hidden');return}
+  renderLog();
+  if(S.done)renderEnd();else{chosen=null;loadDeps(S.now)}
+}
+
+function badge(j){
+  const cat=j.category||'',n=j.number||'';
+  const lab=(/^\d/.test(n)||cat==='B'||cat==='T'||cat==='BUS'||cat==='NFB'||cat==='NFT')&&n?n:(cat+(n&&!/^\d{3,}$/.test(n)?' '+n:''));
+  const k=/^(B|BUS|NFB|BN|EXB|KB)$/i.test(cat)?'b':/^(T|NFT|TRAM)$/i.test(cat)?'t':/^(BAT|FAE|SCH|ship)$/i.test(cat)?'s':/^(FUN|GB|LB|PB|SL|SB)$/i.test(cat)?'c':'';
+  return `<span class="badge ${k}">${esc(lab||cat||'?')}</span>`;
+}
+
+async function loadDeps(from,append){
+  if(busy)return;busy=true;
+  const b=$('board');
+  if(!append)b.innerHTML=`<div class="bh"><div><h2>${esc(S.pos.name)}</h2><small>Abfahrten ab ${hm(from)}</small></div></div><div class="msg"><span class="spin"></span> Fahrplan wird geladen…</div>`;
+  const d=new Date(from*1000);
+  const url=API+'stationboard?limit=40&id='+encodeURIComponent(S.pos.id)+'&datetime='+encodeURIComponent(`${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`)+S.modes.map(m=>'&transportations[]='+m).join('');
+  try{
+    const r=await fetch(url);const j=await r.json();
+    let list=(j.stationboard||[]).filter(x=>x.stop&&x.stop.departureTimestamp>=from&&x.stop.departureTimestamp<S.end);
+    if(S.regio)list=list.filter(x=>!LONG.test(x.category||''));
+    list=list.filter(x=>(x.passList||[]).length>1);
+    if(append){const seen=new Set(deps.map(k));list=list.filter(x=>!seen.has(k(x)));deps=deps.concat(list)}else deps=list;
+    if(j.station&&j.station.coordinate&&!S.pos.c){S.pos.c=coord(j.station.coordinate);if(!S.start.c&&!S.legs.length)S.start.c=S.pos.c;save();drawRoute()}
+    renderDeps(j.stationboard&&j.stationboard.length);
+  }catch(e){b.innerHTML=`<div class="bh"><h2>${esc(S.pos.name)}</h2></div><div class="msg">Fahrplan-API nicht erreichbar. <button class="sec" style="color:#fff" id="retry">Nochmals</button></div>`;$('retry').onclick=()=>loadDeps(from)}
+  busy=false;
+}
+const k=x=>x.name+'|'+x.stop.departureTimestamp+'|'+x.to;
+
+function renderDeps(any){
+  const b=$('board');
+  const last=deps.length?deps[deps.length-1].stop.departureTimestamp:S.now;
+  b.innerHTML=`<div class="bh"><div><h2>${esc(S.pos.name)}</h2><small>Abfahrten ab ${hm(S.now)} · Welches Fahrzeug nimmst du?</small></div></div>`+
+   (deps.length?deps.map((x,i)=>`<div class="dep" tabindex="0" data-i="${i}"><span class="t">${hm(x.stop.departureTimestamp)}</span>${badge(x)}<span class="to">${esc(x.to)}</span><span class="pl">${x.stop.platform?'Gl./Kante '+esc(x.stop.platform):''}${x.stop.delay?' +'+x.stop.delay+"'":''}</span></div>`).join('')
+   :`<div class="msg">${any?'Keine passenden Abfahrten in diesem Zeitfenster.':'Keine Abfahrten gefunden.'} Später versuchen oder Verkehrsmittel ändern.</div>`)+
+   `<div class="bh"><button class="sec" style="color:#fff;border-color:#fff6" id="later">Spätere Abfahrten</button><button class="sec" style="color:#fff;border-color:#fff6" id="wait1">1 h warten</button></div>`;
+  b.querySelectorAll('.dep').forEach(el=>{const f=()=>pickDep(deps[+el.dataset.i]);el.onclick=f;el.onkeydown=e=>{if(e.key==='Enter')f()}});
+  $('later').onclick=()=>loadDeps(Math.max(last,S.now)+60,true);
+  $('wait1').onclick=()=>{S.now=Math.min(S.end,S.now+3600);if(S.now>=S.end)S.done=true;save();show()};
+}
+
+function pickDep(x){
+  chosen=x;
+  const pl=x.passList;
+  const dep=x.stop.departureTimestamp;
+  let acc=0,prev=coord(pl[0].station.coordinate)||S.pos.c;
+  const rows=[];const path=[prev];
+  for(let i=1;i<pl.length;i++){
+    const p=pl[i],c=coord(p.station.coordinate);
+    if(c&&prev){acc+=km(prev,c);prev=c}
+    if(c)path.push(c);
+    const at=p.arrivalTimestamp||p.departureTimestamp;
+    if(!at||!p.station.name)continue;
+    rows.push({i,at,acc,c,name:p.station.name,id:p.station.id,path:path.slice()});
+  }
+  previewLayer.clearLayers();
+  const pp=path.filter(Boolean).map(c=>[c.lat,c.lon]);
+  if(pp.length>1){L.polyline(pp,{color:'#1b2a5c',weight:4,dashArray:'6 6'}).addTo(previewLayer);map.fitBounds(pp.concat(S.pos.c?[[S.pos.c.lat,S.pos.c.lon]]:[]),{padding:[30,30],maxZoom:13})}
+  const b=$('board');
+  b.innerHTML=`<div class="bh"><div><h2>${badge(x)} → ${esc(x.to)}</h2><small>ab ${esc(S.pos.name)} ${hm(dep)} · Wo steigst du aus?</small></div><button class="sec" style="color:#fff;border-color:#fff6" id="back">Zurück</button></div>`+
+   rows.map((r,j)=>{const off=r.at>S.end;return `<div class="stop ${off?'off':''}" tabindex="0" data-j="${j}"><span class="t" style="font-weight:800;font-variant-numeric:tabular-nums">${hm(r.at)}</span><span>${esc(r.name)}</span><span class="km">${r.c&&S.start.c?km(S.start.c,r.c).toFixed(1)+' km':''}</span></div>`}).join('');
+  $('back').onclick=()=>{previewLayer.clearLayers();drawRoute();renderDeps(true)};
+  b.querySelectorAll('.stop:not(.off)').forEach(el=>{const f=()=>alight(rows[+el.dataset.j]);el.onclick=f;el.onkeydown=e=>{if(e.key==='Enter')f()}});
+  b.scrollIntoView({behavior:'smooth',block:'start'});
+}
+
+function alight(r){
+  const x=chosen;
+  if(!r.id){return}
+  const leg={line:x.category+' '+(x.number||''),cat:x.category,num:x.number,to:{id:r.id,name:r.name,c:r.c},from:S.pos,dir:x.to,dep:x.stop.departureTimestamp,arr:r.at,km:r.acc,path:r.path};
+  S.legs.push(leg);S.pos=leg.to;S.now=r.at;
+  recompute();
+  if(S.now>=S.end-60)S.done=true;
+  save();show();
+}
+
+function renderLog(){
+  $('log').innerHTML=S.legs.length?S.legs.map(l=>`<li><span class="tt">${hm(l.dep)}–${hm(l.arr)}</span><span>${badge({category:l.cat,number:l.num})} ${esc(l.from.name)} → <b>${esc(l.to.name)}</b></span><span class="tt">${l.km.toFixed(1)} km</span></li>`).join(''):'<li><span></span><span style="color:var(--mute)">Noch keine Fahrt. Wähle oben eine Abfahrt.</span><span></span></li>';
+  $('undo').disabled=!S.legs.length;
+}
+
+function renderEnd(){
+  const d=curD(),mins=Math.round((S.now-S.t0)/60);
+  const txt=`Bimbim 🔔 ${S.start.name} → ${S.pos.name}: ${d.toFixed(1)} km Luftlinie, ${(S.tot||0).toFixed(0)} km gefahren, ${S.legs.length} Fahrten (${S.modes.map(m=>MODES.find(x=>x[0]===m)[1]).join(', ')}${S.regio?', nur Regionalverkehr':''})`;
+  $('endp').innerHTML=`<div class="end"><h2>Endstation: ${esc(S.pos.name)}</h2><div class="big">${d.toFixed(1)} km</div><p>Luftlinie vom Start in ${esc(S.start.name)} · ${(S.tot||0).toFixed(0)} km gefahren · ${S.legs.length} Fahrten · ${Math.floor(mins/60)} h ${mins%60} min unterwegs<br>Weitester Punkt: ${S.maxD.toFixed(1)} km</p>
+  <div class="actions" style="justify-content:center"><button id="copy">Resultat kopieren</button><button class="sec" id="again">Neue Fahrt</button>${S.now<S.end?'<button class="sec" id="cont">Doch weiterfahren</button>':''}</div><p id="cpd" style="font-size:13px;color:var(--mute)"></p></div>`;
+  $('copy').onclick=async()=>{try{await navigator.clipboard.writeText(txt);$('cpd').textContent='Kopiert.'}catch(e){$('cpd').textContent=txt}};
+  $('again').onclick=()=>{S=null;save();show()};
+  const c=$('cont');if(c)c.onclick=()=>{S.done=false;save();show()};
+}
+
+show();
+}
+</script>
+</body>
+</html>
