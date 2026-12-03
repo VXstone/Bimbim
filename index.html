@@ -17,7 +17,9 @@ header h1{margin:0;font-size:24px;font-weight:800;letter-spacing:-.5px}
 header .sub{font-size:13px;opacity:.9}
 .stats{margin-left:auto;display:flex;gap:14px;flex-wrap:wrap}
 .stat{text-align:right}.stat b{display:block;font-size:20px;font-variant-numeric:tabular-nums;white-space:nowrap}.stat span{font-size:12px;opacity:.9}
-main{max-width:1100px;margin:0 auto;padding:12px;display:grid;gap:12px}
+main{max-width:1400px;margin:0 auto;padding:12px;display:grid;gap:12px}
+.workspace{display:grid;gap:12px;align-items:start}
+.map-col,.side-col{display:grid;gap:12px;min-width:0}
 .map-wrap{position:relative}
 #map{height:min(50vh,460px);border-radius:12px;border:1px solid var(--line)}
 .map-hud{position:absolute;top:10px;right:10px;z-index:500;display:flex;gap:6px;flex-wrap:wrap}
@@ -38,10 +40,10 @@ input[type=text],input[type=datetime-local]{width:100%;font:16px Inter,sans-seri
 .sugg:empty{display:none}
 .sugg li{padding:10px 12px;cursor:pointer;border-top:1px solid var(--line)}.sugg li:first-child{border-top:0}
 .sugg li:hover,.sugg li:focus{background:var(--bg)}
-.modes{display:flex;flex-wrap:wrap;gap:8px;margin:6px 0 4px}
-.chip{display:flex;align-items:center;gap:6px;padding:8px 12px;border:1px solid var(--line);border-radius:999px;cursor:pointer;min-height:44px;color:var(--ink);font-size:15px}
+.modes{display:flex;flex-wrap:wrap;gap:8px;margin:6px 0 14px}
+.chip{display:flex;align-items:center;gap:6px;padding:8px 12px;border:1px solid var(--line);border-radius:999px;cursor:pointer;min-height:44px;color:var(--ink);font-size:14px}
 .chip input{accent-color:var(--red);width:18px;height:18px}
-.row{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(min(260px,100%),1fr));margin-bottom:12px}
+.row{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(min(220px,100%),1fr));margin-bottom:12px}
 button{font:600 15px Inter,sans-serif;border:0;border-radius:8px;padding:11px 16px;min-height:44px;cursor:pointer;background:var(--red);color:#fff}
 button.sec{background:transparent;color:var(--ink);border:1px solid var(--line)}
 button.walk-btn{background:#1b2a5c;color:#fff}
@@ -78,6 +80,11 @@ button:focus-visible,.chip:focus-within,li:focus-visible{outline:3px solid #2b6c
 .spin{display:inline-block;width:14px;height:14px;border:2px solid #fff6;border-top-color:#fff;border-radius:50%;animation:r 1s linear infinite;vertical-align:-2px}
 @keyframes r{to{transform:rotate(360deg)}}
 @media(prefers-reduced-motion:reduce){.spin{animation:none}}
+@media(min-width:960px){
+  .workspace{grid-template-columns:minmax(0,1.15fr) minmax(400px,0.85fr);gap:14px}
+  .map-col{position:sticky;top:12px}
+  #map{height:calc(100vh - 130px);min-height:460px;max-height:780px}
+}
 @media(max-width:600px){.stats{margin-left:0;width:100%;justify-content:space-between}.stat{text-align:left}.dep{grid-template-columns:48px 28px 58px 1fr auto;gap:6px}.dep .op{display:none}}
 </style>
 </head>
@@ -92,48 +99,53 @@ button:focus-visible,.chip:focus-within,li:focus-visible{outline:3px solid #2b6c
   </div>
 </header>
 <main>
-  <div class="map-wrap">
-    <div id="map"></div>
-    <div class="map-hud hidden" id="mapHud">
-      <button class="walk-btn" id="walkToggle" title="Mit WASD oder Pfeiltasten zu einer nahen Haltestelle laufen">🚶 Zu Fuss</button>
+  <div class="workspace">
+    <div class="map-col">
+      <div class="map-wrap">
+        <div id="map"></div>
+        <div class="map-hud hidden" id="mapHud">
+          <button class="walk-btn" id="walkToggle" title="Mit WASD oder Pfeiltasten zu einer nahen Haltestelle laufen">🚶 Zu Fuss</button>
+        </div>
+        <div class="dpad hidden" id="dpad" aria-label="Steuerkreuz">
+          <span></span><button data-dir="u">▲</button><span></span>
+          <button data-dir="l">◀</button><button data-dir="c" title="Zentrieren">●</button><button data-dir="r">▶</button>
+          <span></span><button data-dir="d">▼</button><span></span>
+        </div>
+      </div>
+
+      <section class="walk-bar hidden" id="walkBar">
+        <div class="wh">
+          <div><b>🚶 Fussweg-Modus</b> · Bewege dich mit <b>WASD / Pfeiltasten</b> (oder Steuerkreuz). <span id="walkStat">0 m · 0 min</span></div>
+          <button class="sec" id="walkCancel" style="min-height:34px;padding:4px 10px;font-size:13px">Abbrechen</button>
+        </div>
+        <div class="walk-stops" id="walkStops"><span style="color:var(--mute);font-size:13px">Suche Haltestellen im 100-m-Radius…</span></div>
+      </section>
     </div>
-    <div class="dpad hidden" id="dpad" aria-label="Steuerkreuz">
-      <span></span><button data-dir="u">▲</button><span></span>
-      <button data-dir="l">◀</button><button data-dir="c" title="Zentrieren">●</button><button data-dir="r">▶</button>
-      <span></span><button data-dir="d">▼</button><span></span>
+
+    <div class="side-col">
+      <section class="panel" id="setup">
+        <h2>Neue Fahrt</h2>
+        <div class="row">
+          <div>
+            <label for="q">Starthaltestelle</label>
+            <input type="text" id="q" placeholder="z.B. Köniz, Zentrum" autocomplete="off">
+            <ul class="sugg" id="sugg"></ul>
+            <div id="picked" style="margin-top:6px;font-weight:600"></div>
+          </div>
+          <div>
+            <label for="dt">Startzeit</label>
+            <input type="datetime-local" id="dt">
+          </div>
+        </div>
+        <label>Verkehrsmittel</label>
+        <div class="modes" id="modes"></div>
+        <div class="actions"><button id="go" disabled>Start</button><button class="sec hidden" id="resume">Letzte Fahrt fortsetzen</button></div>
+      </section>
+
+      <section class="board hidden" id="board"></section>
+      <section class="panel hidden" id="endp"></section>
     </div>
   </div>
-
-  <section class="walk-bar hidden" id="walkBar">
-    <div class="wh">
-      <div><b>🚶 Fussweg-Modus</b> · Bewege dich mit <b>WASD / Pfeiltasten</b> (oder Steuerkreuz). <span id="walkStat">0 m · 0 min</span></div>
-      <button class="sec" id="walkCancel" style="min-height:34px;padding:4px 10px;font-size:13px">Abbrechen</button>
-    </div>
-    <div class="walk-stops" id="walkStops"><span style="color:var(--mute);font-size:13px">Suche Haltestellen im 100-m-Radius…</span></div>
-  </section>
-
-  <section class="panel" id="setup">
-    <h2>Neue Fahrt</h2>
-    <div class="row">
-      <div>
-        <label for="q">Starthaltestelle</label>
-        <input type="text" id="q" placeholder="z.B. Köniz, Zentrum" autocomplete="off">
-        <ul class="sugg" id="sugg"></ul>
-        <div id="picked" style="margin-top:6px;font-weight:600"></div>
-      </div>
-      <div>
-        <label for="dt">Startzeit</label>
-        <input type="datetime-local" id="dt">
-      </div>
-    </div>
-    <label>Verkehrsmittel</label>
-    <div class="modes" id="modes"></div>
-    <label class="chip" style="display:inline-flex;margin:4px 0 12px"><input type="checkbox" id="regio"> Nur Regionalverkehr (keine IC, IR, EC, ICE, TGV, RJX, Nachtzüge)</label>
-    <div class="actions"><button id="go" disabled>Start</button><button class="sec hidden" id="resume">Letzte Fahrt fortsetzen</button></div>
-  </section>
-
-  <section class="board hidden" id="board"></section>
-  <section class="panel hidden" id="endp"></section>
 
   <section class="panel hidden" id="logp">
     <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
@@ -149,7 +161,14 @@ button:focus-visible,.chip:focus-within,li:focus-visible{outline:3px solid #2b6c
 <script>
 {
 const API='https://transport.opendata.ch/v1/';
-const MODES=[['train','Zug'],['tram','Tram'],['bus','Bus'],['ship','Schiff'],['cableway','Seilbahn']];
+const MODES=[
+  ['train_long','Zug – Fernverkehr (EC/IC/IR)'],
+  ['train_regio','Zug – Regionalverkehr (RE/R/S/…)'],
+  ['tram','Tram'],
+  ['bus','Bus'],
+  ['ship','Schiff'],
+  ['cableway','Seilbahn']
+];
 const LONG=/^(IC|ICN|IR|EC|ICE|TGV|RJ|RJX|EN|NJ|IRE|PE|EXT|ECE)$/i;
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -416,13 +435,13 @@ async function suggest(v){
   }catch(e){$('sugg').innerHTML='<li>Keine Verbindung zur Fahrplan-API</li>'}
 }
 const selModes=()=>[...$('modes').querySelectorAll('input:checked')].map(i=>i.value);
+const apiModes=modes=>[...new Set(modes.map(m=>m==='train_long'||m==='train_regio'?'train':m))];
 const checkGo=()=>{$('go').disabled=!(picked&&selModes().length)};
 $('modes').addEventListener('change',checkGo);
-$('regio').addEventListener('change',()=>{if($('regio').checked){$('modes').querySelector('input[value="train"]').checked=true;checkGo()}});
 $('go').onclick=()=>{
   const t=Math.floor(new Date($('dt').value).getTime()/1000);
   if(!t)return;
-  S={start:picked,pos:picked,t0:t,now:t,end:t+86400,modes:selModes(),regio:$('regio').checked,legs:[],done:false,maxD:0};
+  S={start:picked,pos:picked,t0:t,now:t,end:t+86400,modes:selModes(),legs:[],done:false,maxD:0};
   save();show();
 };
 $('resume').onclick=()=>{S=load();show()};
@@ -431,7 +450,18 @@ $('stopNow').onclick=()=>{if(S){toggleWalk(false);S.done=true;save();show()}};
 $('undo').onclick=()=>{if(!S||!S.legs.length)return;toggleWalk(false);const l=S.legs.pop();S.pos=l.from;S.now=l.dep;S.done=false;recompute();save();show()};
 
 function save(){try{S?localStorage.setItem('bimbim',JSON.stringify(S)):localStorage.removeItem('bimbim')}catch(e){}}
-function load(){try{return JSON.parse(localStorage.getItem('bimbim'))}catch(e){return null}}
+function load(){
+  try{
+    const s=JSON.parse(localStorage.getItem('bimbim'));
+    if(s&&Array.isArray(s.modes)&&s.modes.includes('train')){
+      const m=s.modes.filter(x=>x!=='train');
+      m.push('train_regio');
+      if(!s.regio)m.push('train_long');
+      s.modes=m;delete s.regio;
+    }
+    return s;
+  }catch(e){return null}
+}
 if(load())$('resume').classList.remove('hidden');
 
 function recompute(){S.maxD=0;S.tot=0;S.legs.forEach(l=>{S.tot+=l.km;if(l.to.c&&S.start.c)S.maxD=Math.max(S.maxD,km(S.start.c,l.to.c))})}
@@ -452,6 +482,7 @@ function show(){
   $('setup').classList.toggle('hidden',on);$('logp').classList.toggle('hidden',!on);
   $('mapHud').classList.toggle('hidden',!on||S.done);
   $('board').classList.toggle('hidden',!on||S.done||walk.on);$('endp').classList.toggle('hidden',!on||!S.done);
+  setTimeout(()=>map.invalidateSize(),50);
   if(!on){if(load())$('resume').classList.remove('hidden');else $('resume').classList.add('hidden');return}
   renderLog();
   if(S.done)renderEnd();else if(!walk.on){chosen=null;loadDeps(S.now)}
@@ -471,11 +502,12 @@ async function loadDeps(from,append){
   if(!append)b.innerHTML=`<div class="bh"><div><h2>${esc(S.pos.name)}</h2><small>Abfahrten ab ${hm(from)}</small></div></div><div class="msg"><span class="spin"></span> Fahrplan wird geladen…</div>`;
   const d=new Date(from*1000);
   const qParam=S.pos.id?'id='+encodeURIComponent(S.pos.id):'station='+encodeURIComponent(S.pos.name);
-  const url=API+'stationboard?limit=40&'+qParam+'&datetime='+encodeURIComponent(`${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`)+S.modes.map(m=>'&transportations[]='+m).join('');
+  const url=API+'stationboard?limit=40&'+qParam+'&datetime='+encodeURIComponent(`${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`)+apiModes(S.modes).map(m=>'&transportations[]='+m).join('');
   try{
     const r=await fetch(url);const j=await r.json();
+    const allowLong=S.modes.includes('train_long'),allowRegio=S.modes.includes('train_regio');
     let list=(j.stationboard||[]).filter(x=>x.stop&&x.stop.departureTimestamp>=from&&x.stop.departureTimestamp<S.end);
-    if(S.regio)list=list.filter(x=>!LONG.test(x.category||''));
+    list=list.filter(x=>{const vk=vKind(x.category||'');if(vk==='long')return allowLong;if(vk==='train')return allowRegio;return true});
     list=list.filter(x=>(x.passList||[]).length>1);
     if(append){const seen=new Set(deps.map(k));list=list.filter(x=>!seen.has(k(x)));deps=deps.concat(list)}else deps=list;
     if(j.station&&j.station.coordinate&&!S.pos.c){S.pos.c=coord(j.station.coordinate);if(!S.start.c&&!S.legs.length)S.start.c=S.pos.c;save();drawRoute()}
@@ -520,7 +552,7 @@ function pickDep(x){
    rows.map((r,j)=>{const off=r.at>S.end;return `<div class="stop ${off?'off':''}" tabindex="0" data-j="${j}"><span class="t" style="font-weight:800;font-variant-numeric:tabular-nums">${hm(r.at)}</span><span>${esc(r.name)}</span><span class="km">${r.c&&S.start.c?km(S.start.c,r.c).toFixed(1)+' km':''}</span></div>`}).join('');
   $('back').onclick=()=>{previewLayer.clearLayers();drawRoute();renderDeps(true)};
   b.querySelectorAll('.stop:not(.off)').forEach(el=>{const f=()=>alight(rows[+el.dataset.j]);el.onclick=f;el.onkeydown=e=>{if(e.key==='Enter')f()}});
-  b.scrollIntoView({behavior:'smooth',block:'start'});
+  if(window.innerWidth<960)b.scrollIntoView({behavior:'smooth',block:'start'});
 }
 
 function alight(r){
@@ -542,7 +574,8 @@ function renderLog(){
 
 function renderEnd(){
   const d=curD(),mins=Math.round((S.now-S.t0)/60);
-  const txt=`Bimbim 🔔 ${S.start.name} → ${S.pos.name}: ${d.toFixed(1)} km Luftlinie, ${(S.tot||0).toFixed(0)} km gefahren, ${S.legs.length} Fahrten (${S.modes.map(m=>MODES.find(x=>x[0]===m)[1]).join(', ')}${S.regio?', nur Regionalverkehr':''})`;
+  const modeLabels=S.modes.map(m=>(MODES.find(x=>x[0]===m)||[m,m])[1]).join(', ');
+  const txt=`Bimbim 🔔 ${S.start.name} → ${S.pos.name}: ${d.toFixed(1)} km Luftlinie, ${(S.tot||0).toFixed(0)} km gefahren, ${S.legs.length} Fahrten (${modeLabels})`;
   $('endp').innerHTML=`<div class="end"><h2>Endstation: ${esc(S.pos.name)}</h2><div class="big">${d.toFixed(1)} km</div><p>Luftlinie vom Start in ${esc(S.start.name)} · ${(S.tot||0).toFixed(0)} km gefahren · ${S.legs.length} Fahrten · ${Math.floor(mins/60)} h ${mins%60} min unterwegs<br>Weitester Punkt: ${S.maxD.toFixed(1)} km</p>
   <div class="actions" style="justify-content:center"><button id="copy">Resultat kopieren</button><button class="sec" id="again">Neue Fahrt</button>${S.now<S.end?'<button class="sec" id="cont">Doch weiterfahren</button>':''}</div><p id="cpd" style="font-size:13px;color:var(--mute)"></p></div>`;
   $('copy').onclick=async()=>{try{await navigator.clipboard.writeText(txt);$('cpd').textContent='Kopiert.'}catch(e){$('cpd').textContent=txt}};
