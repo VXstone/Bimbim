@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Bimbim – 24 Stunden öV</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🔔</text></svg>">
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;800&display=swap" rel="stylesheet">
 <style>
@@ -227,7 +228,7 @@ function drawRoute(){
   if(!S)return;
   const pts=[];
   S.legs.forEach(l=>{
-    const p=l.path.filter(Boolean).map(c=>[c.lat,c.lon]);
+    const p=(l.path||[]).filter(Boolean).map(c=>[c.lat,c.lon]);
     if(p.length>1){
       const st=vStyle(l.cat,l.op);
       L.polyline(p,{color:l.walk?'#16a34a':(st.bg==='#ffffff'?'#1b2a5c':st.bg),weight:l.walk?3:4,dashArray:l.walk?'5 5':null,opacity:.9}).addTo(routeLayer);
@@ -244,7 +245,7 @@ function drawRoute(){
 
 function animateVehicle(path,cat,op,done){
   animLayer.clearLayers();
-  const pts=path.filter(c=>c&&c.lat!=null&&c.lon!=null);
+  const pts=(path||[]).filter(c=>c&&c.lat!=null&&c.lon!=null);
   if(pts.length<2||window.matchMedia('(prefers-reduced-motion: reduce)').matches){done();return}
   const icon=L.divIcon({className:'',html:`<div style="filter:drop-shadow(0 2px 3px #0006)">${vSvg(cat,op,36,26)}</div>`,iconSize:[36,26],iconAnchor:[18,13]});
   const m=L.marker([pts[0].lat,pts[0].lon],{icon,zIndexOffset:900}).addTo(animLayer);
@@ -296,13 +297,13 @@ function toggleWalk(force){
 
 function walkLoop(now){
   if(!walk.on)return;
-  const dt=Math.min(0.1,(now-walk.lastT)/1000);
+  const dt=Math.min(0.1,Math.max(0,(now-walk.lastT)/1000));
   walk.lastT=now;
   let dy=(walk.keys.u?1:0)-(walk.keys.d?1:0);
   let dx=(walk.keys.r?1:0)-(walk.keys.l?1:0);
   if(dx||dy){
     const len=Math.hypot(dx,dy);dx/=len;dy/=len;
-    const speedMps=95; // angenehmes Spieltempo auf der Karte
+    const speedMps=95;
     const dLat=(dy*speedMps*dt)/111320;
     const dLon=(dx*speedMps*dt)/(111320*Math.cos(walk.pos.lat*Math.PI/180));
     const next={lat:walk.pos.lat+dLat,lon:walk.pos.lon+dLon};
@@ -353,7 +354,7 @@ function renderNearby(){
       fillOpacity:ok?1:.65,
       weight:ok?2.5:1.5
     }).bindTooltip(`${st.name} (${dM} m)`).addTo(walk.stopLayer);
-    if(ok)cm.on('click',()=>enterWalkStop(st,dM));
+    if(ok)cm.on('click',()=>enterWalkStop(st));
   });
   inRange.sort((a,b)=>a.dM-b.dM);
   $('walkStops').innerHTML=inRange.length
@@ -417,6 +418,7 @@ async function suggest(v){
 const selModes=()=>[...$('modes').querySelectorAll('input:checked')].map(i=>i.value);
 const checkGo=()=>{$('go').disabled=!(picked&&selModes().length)};
 $('modes').addEventListener('change',checkGo);
+$('regio').addEventListener('change',()=>{if($('regio').checked){$('modes').querySelector('input[value="train"]').checked=true;checkGo()}});
 $('go').onclick=()=>{
   const t=Math.floor(new Date($('dt').value).getTime()/1000);
   if(!t)return;
@@ -468,7 +470,8 @@ async function loadDeps(from,append){
   const b=$('board');
   if(!append)b.innerHTML=`<div class="bh"><div><h2>${esc(S.pos.name)}</h2><small>Abfahrten ab ${hm(from)}</small></div></div><div class="msg"><span class="spin"></span> Fahrplan wird geladen…</div>`;
   const d=new Date(from*1000);
-  const url=API+'stationboard?limit=40&id='+encodeURIComponent(S.pos.id)+'&datetime='+encodeURIComponent(`${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`)+S.modes.map(m=>'&transportations[]='+m).join('');
+  const qParam=S.pos.id?'id='+encodeURIComponent(S.pos.id):'station='+encodeURIComponent(S.pos.name);
+  const url=API+'stationboard?limit=40&'+qParam+'&datetime='+encodeURIComponent(`${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`)+S.modes.map(m=>'&transportations[]='+m).join('');
   try{
     const r=await fetch(url);const j=await r.json();
     let list=(j.stationboard||[]).filter(x=>x.stop&&x.stop.departureTimestamp>=from&&x.stop.departureTimestamp<S.end);
@@ -522,8 +525,8 @@ function pickDep(x){
 
 function alight(r){
   const x=chosen;
-  if(!r.id)return;
-  const leg={line:x.category+' '+(x.number||''),cat:x.category,num:x.number,op:x.operator||'',to:{id:r.id,name:r.name,c:r.c},from:S.pos,dir:x.to,dep:x.stop.departureTimestamp,arr:r.at,km:r.acc,path:r.path};
+  if(!r||(!r.id&&!r.name))return;
+  const leg={line:x.category+' '+(x.number||''),cat:x.category,num:x.number,op:x.operator||'',to:{id:r.id||'',name:r.name,c:r.c},from:S.pos,dir:x.to,dep:x.stop.departureTimestamp,arr:r.at,km:r.acc,path:r.path};
   animateVehicle(r.path,leg.cat,leg.op,()=>{
     S.legs.push(leg);S.pos=leg.to;S.now=r.at;
     recompute();
