@@ -246,4 +246,309 @@ function animateVehicle(path,cat,op,done){
   animLayer.clearLayers();
   const pts=path.filter(Boolean);
   if(pts.length<2||window.matchMedia('(prefers-reduced-motion: reduce)').matches){done();return}
-  const icon=L.divIcon({className:'',html:`<div style="filter:drop-
+  const icon=L.divIcon({className:'',html:`<div style="filter:drop-shadow(0 2px 3px #0006)">${vSvg(cat,op,36,26)}</div>`,iconSize:[36,26],iconAnchor:[18,13]});
+  const m=L.marker([pts[0].lat,pts[0].lon],{icon,zIndexOffset:900}).addTo(animLayer);
+  const t0=performance.now(),dur=850;
+  function step(now){
+    const u=Math.min(1,(now-t0)/dur);
+    const idx=u*(pts.length-1),i=Math.min(pts.length-2,Math.floor(idx)),f=idx-i;
+    m.setLatLng([pts[i].lat+(pts[i+1].lat-pts[i].lat)*f, pts[i].lon+(pts[i+1].lon-pts[i].lon)*f]);
+    if(u<1)requestAnimationFrame(step);else{animLayer.clearLayers();done()}
+  }
+  requestAnimationFrame(step);
+}
+
+// ---------- Free Walking Mode (WASD + 100m clickable radius)
+const walk={on:false,pos:null,path:[],dist:0,keys:{},near:[],lastFetch:null,marker:null,circle:null,raf:0,lastT:0};
+const WALK_RADIUS_M=100;
+
+function toggleWalk(force){
+  if(!S||S.done||!S.pos.c)return;
+  const next=force!==undefined?force:!walk.on;
+  if(next===walk.on)return;
+  walk.on=next;
+  $('walkToggle').classList.toggle('on',walk.on);
+  $('walkToggle').textContent=walk.on?'🚶 Laufen beenden':'🚶 Zu Fuss';
+  $('walkBar').classList.toggle('hidden',!walk.on);
+  $('dpad').classList.toggle('hidden',!walk.on);
+  $('board').classList.toggle('hidden',walk.on||S.done);
+  walkLayer.clearLayers();
+  if(walk.on){
+    previewLayer.clearLayers();
+    walk.pos={...S.pos.c};
+    walk.path=[{...walk.pos}];
+    walk.dist=0;walk.near=[];walk.lastFetch=null;walk.keys={};
+    map.setView([walk.pos.lat,walk.pos.lon],17);
+    const pIcon=L.divIcon({className:'',html:`<div style="width:26px;height:26px;border-radius:50%;background:#16a34a;border:3px solid #fff;box-shadow:0 2px 6px #0006;display:grid;place-items:center;font-size:14px">🚶</div>`,iconSize:[26,26],iconAnchor:[13,13]});
+    walk.circle=L.circle([walk.pos.lat,walk.pos.lon],{radius:WALK_RADIUS_M,color:'#16a34a',fillColor:'#16a34a',fillOpacity:.12,weight:2,dashArray:'5 5'}).addTo(walkLayer);
+    walk.marker=L.marker([walk.pos.lat,walk.pos.lon],{icon:pIcon,zIndexOffset:1000}).addTo(walkLayer);
+    walk.stopLayer=L.layerGroup().addTo(walkLayer);
+    walk.trail=L.polyline([[walk.pos.lat,walk.pos.lon]],{color:'#16a34a',weight:3,dashArray:'4 4'}).addTo(walkLayer);
+    updateWalkUI();
+    fetchNearby(walk.pos);
+    walk.lastT=performance.now();
+    walk.raf=requestAnimationFrame(walkLoop);
+  }else{
+    cancelAnimationFrame(walk.raf);
+    drawRoute();
+  }
+}
+
+function walkLoop(now){
+  if(!walk.on)return;
+  const dt=Math.min(0.1,(now-walk.lastT)/1000);
+  walk.lastT=now;
+  let dy=(walk.keys.u?1:0)-(walk.keys.d?1:0);
+  let dx=(walk.keys.r?1:0)-(walk.keys.l?1:0);
+  if(dx||dy){
+    const len=Math.hypot(dx,dy);dx/=len;dy/=len;
+    const speedMps=95; // angenehmes Spieltempo auf der Karte
+    const dLat=(dy*speedMps*dt)/111320;
+    const dLon=(dx*speedMps*dt)/(111320*Math.cos(walk.pos.lat*Math.PI/180));
+    const next={lat:walk.pos.lat+dLat,lon:walk.pos.lon+dLon};
+    walk.dist+=km(walk.pos,next);
+    walk.pos=next;
+    walk.path.push({...next});
+    walk.marker.setLatLng([next.lat,next.lon]);
+    walk.circle.setLatLng([next.lat,next.lon]);
+    walk.trail.addLatLng([next.lat,next.lon]);
+    map.panTo([next.lat,next.lon],{animate:false});
+    updateWalkUI();
+    if(!walk.lastFetch||km(walk.lastFetch,next)>0.06)fetchNearby(next);
+    else renderNearby();
+  }
+  walk.raf=requestAnimationFrame(walkLoop);
+}
+
+function updateWalkUI(){
+  const m=Math.round(walk.dist*1000);
+  const mins=Math.max(0,Math.round((walk.dist/4.8)*60));
+  $('walkStat').textContent=`${m} m · ca. ${mins} min`;
+}
+
+let nearBusy=false;
+async function fetchNearby(p){
+  if(nearBusy)return;nearBusy=true;walk.lastFetch={...p};
+  try{
+    const r=await fetch(`${API}locations?type=station&x=${p.lat.toFixed(5)}&y=${p.lon.toFixed(5)}`);
+    const j=await r.json();
+    walk.near=(j.stations||[]).filter(s=>s.id&&s.coordinate&&s.coordinate.x!=null).map(s=>({id:s.id,name:s.name,c:coord(s.coordinate)}));
+    renderNearby();
+  }catch(e){}
+  nearBusy=false;
+}
+
+function renderNearby(){
+  if(!walk.on||!walk.stopLayer)return;
+  walk.stopLayer.clearLayers();
+  const inRange=[];
+  walk.near.forEach(st=>{
+    const dM=Math.round(km(walk.pos,st.c)*1000);
+    const ok=dM<=WALK_RADIUS_M;
+    if(ok)inRange.push({...st,dM});
+    const cm=L.circleMarker([st.c.lat,st.c.lon],{
+      radius:ok?9:5,
+      color:ok?'#fff':'#64748b',
+      fillColor:ok?'#16a34a':'#94a3b8',
+      fillOpacity:ok?1:.65,
+      weight:ok?2.5:1.5
+    }).bindTooltip(`${st.name} (${dM} m)`).addTo(walk.stopLayer);
+    if(ok)cm.on('click',()=>enterWalkStop(st,dM));
+  });
+  inRange.sort((a,b)=>a.dM-b.dM);
+  $('walkStops').innerHTML=inRange.length
+    ?inRange.map((st,i)=>`<button data-wi="${i}">${esc(st.name)} <small>(${st.dM} m)</small></button>`).join('')
+    :`<span style="color:var(--mute);font-size:13px">Keine Haltestelle im 100-m-Radius – lauf weiter zu einem grauen Punkt.</span>`;
+  $('walkStops').querySelectorAll('button').forEach(btn=>{
+    btn.onclick=()=>enterWalkStop(inRange[+btn.dataset.wi]);
+  });
+}
+
+function enterWalkStop(st){
+  const totalKm=Math.max(walk.dist, km(S.pos.c,st.c));
+  const walkSec=Math.max(60, Math.round((totalKm/4.8)*3600));
+  const arr=Math.min(S.end, S.now+walkSec);
+  const leg={walk:true,line:'Fussweg',cat:'WALK',num:'',op:'',from:S.pos,to:st,dir:st.name,dep:S.now,arr,km:totalKm,path:walk.path.concat([st.c])};
+  S.legs.push(leg);S.pos=st;S.now=arr;
+  recompute();
+  if(S.now>=S.end-60)S.done=true;
+  toggleWalk(false);
+  save();show();
+}
+
+// Keyboard & D-Pad bindings
+const KEYMAP={w:'u',ArrowUp:'u',s:'d',ArrowDown:'d',a:'l',ArrowLeft:'l',d:'r',ArrowRight:'r'};
+window.addEventListener('keydown',e=>{
+  if(!walk.on)return;
+  if(document.activeElement&&/INPUT|TEXTAREA/.test(document.activeElement.tagName))return;
+  const dir=KEYMAP[e.key]||KEYMAP[e.key.toLowerCase()];
+  if(dir){e.preventDefault();walk.keys[dir]=true}
+  if(e.key==='Escape')toggleWalk(false);
+});
+window.addEventListener('keyup',e=>{
+  const dir=KEYMAP[e.key]||KEYMAP[e.key.toLowerCase()];
+  if(dir)walk.keys[dir]=false;
+});
+$('dpad').querySelectorAll('button').forEach(b=>{
+  const dir=b.dataset.dir;
+  if(dir==='c'){b.onclick=()=>{if(walk.pos)map.setView([walk.pos.lat,walk.pos.lon],17)};return}
+  const on=e=>{e.preventDefault();walk.keys[dir]=true};
+  const off=()=>{walk.keys[dir]=false};
+  b.addEventListener('pointerdown',on);
+  b.addEventListener('pointerup',off);
+  b.addEventListener('pointerleave',off);
+  b.addEventListener('pointercancel',off);
+});
+$('walkToggle').onclick=()=>toggleWalk();
+$('walkCancel').onclick=()=>toggleWalk(false);
+
+// ---------- setup
+$('modes').innerHTML=MODES.map(([v,n])=>`<label class="chip"><input type="checkbox" value="${v}" ${v==='bus'?'checked':''}> ${n}</label>`).join('');
+{const d=new Date();d.setMinutes(0,0,0);d.setHours(d.getHours()+1);$('dt').value=`${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}T${pad(d.getHours())}:00`}
+let qT;
+$('q').addEventListener('input',()=>{clearTimeout(qT);const v=$('q').value.trim();if(v.length<2){$('sugg').innerHTML='';return}qT=setTimeout(()=>suggest(v),250)});
+async function suggest(v){
+  try{const r=await fetch(API+'locations?type=station&query='+encodeURIComponent(v));const j=await r.json();
+    const st=(j.stations||[]).filter(s=>s.id);
+    $('sugg').innerHTML=st.slice(0,8).map((s,i)=>`<li tabindex="0" data-i="${i}">${esc(s.name)}</li>`).join('');
+    $('sugg').querySelectorAll('li').forEach(li=>{const f=()=>{const s=st[+li.dataset.i];picked={id:s.id,name:s.name,c:coord(s.coordinate)};$('picked').textContent='✓ '+s.name;$('sugg').innerHTML='';$('q').value=s.name;checkGo();if(picked.c)map.setView([picked.c.lat,picked.c.lon],12)};li.onclick=f;li.onkeydown=e=>{if(e.key==='Enter')f()}});
+  }catch(e){$('sugg').innerHTML='<li>Keine Verbindung zur Fahrplan-API</li>'}
+}
+const selModes=()=>[...$('modes').querySelectorAll('input:checked')].map(i=>i.value);
+const checkGo=()=>{$('go').disabled=!(picked&&selModes().length)};
+$('modes').addEventListener('change',checkGo);
+$('go').onclick=()=>{
+  const t=Math.floor(new Date($('dt').value).getTime()/1000);
+  if(!t)return;
+  S={start:picked,pos:picked,t0:t,now:t,end:t+86400,modes:selModes(),regio:$('regio').checked,legs:[],done:false,maxD:0};
+  save();show();
+};
+$('resume').onclick=()=>{S=load();show()};
+$('reset').onclick=()=>{toggleWalk(false);S=null;save();show()};
+$('stopNow').onclick=()=>{if(S){toggleWalk(false);S.done=true;save();show()}};
+$('undo').onclick=()=>{if(!S||!S.legs.length)return;toggleWalk(false);const l=S.legs.pop();S.pos=l.from;S.now=l.dep;S.done=false;recompute();save();show()};
+
+function save(){try{S?localStorage.setItem('bimbim',JSON.stringify(S)):localStorage.removeItem('bimbim')}catch(e){}}
+function load(){try{return JSON.parse(localStorage.getItem('bimbim'))}catch(e){return null}}
+if(load())$('resume').classList.remove('hidden');
+
+function recompute(){S.maxD=0;S.tot=0;S.legs.forEach(l=>{S.tot+=l.km;if(l.to.c&&S.start.c)S.maxD=Math.max(S.maxD,km(S.start.c,l.to.c))})}
+const curD=()=>S&&S.pos.c&&S.start.c?km(S.start.c,S.pos.c):0;
+
+// ---------- header
+function stats(){
+  if(!S){$('sClock').textContent='--:--';$('sDay').textContent='Spielzeit';$('sLeft').textContent='24:00';$('sDist').textContent='0 km';$('sTot').textContent='0 km';$('sLegs').textContent='0';return}
+  $('sClock').textContent=hm(S.now);$('sDay').textContent=dd(S.now);
+  const left=Math.max(0,S.end-S.now);$('sLeft').textContent=`${pad(Math.floor(left/3600))}:${pad(Math.floor(left%3600/60))}`;
+  $('sDist').textContent=curD().toFixed(1)+' km';$('sTot').textContent=(S.tot||0).toFixed(0)+' km';$('sLegs').textContent=S.legs.length;
+}
+
+// ---------- main view
+function show(){
+  stats();drawRoute();previewLayer.clearLayers();
+  const on=!!S;
+  $('setup').classList.toggle('hidden',on);$('logp').classList.toggle('hidden',!on);
+  $('mapHud').classList.toggle('hidden',!on||S.done);
+  $('board').classList.toggle('hidden',!on||S.done||walk.on);$('endp').classList.toggle('hidden',!on||!S.done);
+  if(!on){if(load())$('resume').classList.remove('hidden');else $('resume').classList.add('hidden');return}
+  renderLog();
+  if(S.done)renderEnd();else if(!walk.on){chosen=null;loadDeps(S.now)}
+}
+
+function badge(j){
+  const cat=j.category||'',n=j.number||'',op=j.operator||'';
+  if(cat==='WALK')return `<span class="badge" style="background:#16a34a;color:#fff">Fussweg</span>`;
+  const lab=(/^\d/.test(n)||cat==='B'||cat==='T'||cat==='BUS'||cat==='NFB'||cat==='NFT')&&n?n:(cat+(n&&!/^\d{3,}$/.test(n)?' '+n:''));
+  const st=vStyle(cat,op);
+  return `<span class="badge" style="background:${st.bg};color:${st.fg}">${esc(lab||cat||'?')}</span>`;
+}
+
+async function loadDeps(from,append){
+  if(busy)return;busy=true;
+  const b=$('board');
+  if(!append)b.innerHTML=`<div class="bh"><div><h2>${esc(S.pos.name)}</h2><small>Abfahrten ab ${hm(from)}</small></div></div><div class="msg"><span class="spin"></span> Fahrplan wird geladen…</div>`;
+  const d=new Date(from*1000);
+  const url=API+'stationboard?limit=40&id='+encodeURIComponent(S.pos.id)+'&datetime='+encodeURIComponent(`${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`)+S.modes.map(m=>'&transportations[]='+m).join('');
+  try{
+    const r=await fetch(url);const j=await r.json();
+    let list=(j.stationboard||[]).filter(x=>x.stop&&x.stop.departureTimestamp>=from&&x.stop.departureTimestamp<S.end);
+    if(S.regio)list=list.filter(x=>!LONG.test(x.category||''));
+    list=list.filter(x=>(x.passList||[]).length>1);
+    if(append){const seen=new Set(deps.map(k));list=list.filter(x=>!seen.has(k(x)));deps=deps.concat(list)}else deps=list;
+    if(j.station&&j.station.coordinate&&!S.pos.c){S.pos.c=coord(j.station.coordinate);if(!S.start.c&&!S.legs.length)S.start.c=S.pos.c;save();drawRoute()}
+    renderDeps(j.stationboard&&j.stationboard.length);
+  }catch(e){b.innerHTML=`<div class="bh"><h2>${esc(S.pos.name)}</h2></div><div class="msg">Fahrplan-API nicht erreichbar. <button class="sec" style="color:#fff" id="retry">Nochmals</button></div>`;$('retry').onclick=()=>loadDeps(from)}
+  busy=false;
+}
+const k=x=>x.name+'|'+x.stop.departureTimestamp+'|'+x.to;
+
+function renderDeps(any){
+  const b=$('board');
+  const last=deps.length?deps[deps.length-1].stop.departureTimestamp:S.now;
+  b.innerHTML=`<div class="bh"><div><h2>${esc(S.pos.name)}</h2><small>Abfahrten ab ${hm(S.now)} · Welches Fahrzeug nimmst du?</small></div></div>`+
+   (deps.length?deps.map((x,i)=>`<div class="dep" tabindex="0" data-i="${i}"><span class="t">${hm(x.stop.departureTimestamp)}</span><span class="vico">${vSvg(x.category,x.operator)}</span>${badge(x)}<span class="to">${esc(x.to)}${x.operator?`<span class="op">${esc(x.operator)}</span>`:''}</span><span class="pl">${x.stop.platform?'Gl./Kante '+esc(x.stop.platform):''}${x.stop.delay?' +'+x.stop.delay+"'":''}</span></div>`).join('')
+   :`<div class="msg">${any?'Keine passenden Abfahrten in diesem Zeitfenster.':'Keine Abfahrten gefunden.'} Später versuchen oder zu Fuss weiter.</div>`)+
+   `<div class="bh"><button class="sec" style="color:#fff;border-color:#fff6" id="later">Spätere Abfahrten</button><button class="sec" style="color:#fff;border-color:#fff6" id="wait1">1 h warten</button></div>`;
+  b.querySelectorAll('.dep').forEach(el=>{const f=()=>pickDep(deps[+el.dataset.i]);el.onclick=f;el.onkeydown=e=>{if(e.key==='Enter')f()}});
+  $('later').onclick=()=>loadDeps(Math.max(last,S.now)+60,true);
+  $('wait1').onclick=()=>{S.now=Math.min(S.end,S.now+3600);if(S.now>=S.end)S.done=true;save();show()};
+}
+
+function pickDep(x){
+  chosen=x;
+  const pl=x.passList;
+  const dep=x.stop.departureTimestamp;
+  let acc=0,prev=coord(pl[0].station.coordinate)||S.pos.c;
+  const rows=[];const path=[prev];
+  for(let i=1;i<pl.length;i++){
+    const p=pl[i],c=coord(p.station.coordinate);
+    if(c&&prev){acc+=km(prev,c);prev=c}
+    if(c)path.push(c);
+    const at=p.arrivalTimestamp||p.departureTimestamp;
+    if(!at||!p.station.name)continue;
+    rows.push({i,at,acc,c,name:p.station.name,id:p.station.id,path:path.slice()});
+  }
+  previewLayer.clearLayers();
+  const pp=path.filter(Boolean).map(c=>[c.lat,c.lon]);
+  const st=vStyle(x.category,x.operator);
+  if(pp.length>1){L.polyline(pp,{color:st.bg==='#ffffff'?'#1b2a5c':st.bg,weight:4,dashArray:'6 6'}).addTo(previewLayer);map.fitBounds(pp.concat(S.pos.c?[[S.pos.c.lat,S.pos.c.lon]]:[]),{padding:[30,30],maxZoom:13})}
+  const b=$('board');
+  b.innerHTML=`<div class="bh"><div><h2><span class="vico">${vSvg(x.category,x.operator)}</span>${badge(x)} → ${esc(x.to)}</h2><small>ab ${esc(S.pos.name)} ${hm(dep)} · Wo steigst du aus?</small></div><button class="sec" style="color:#fff;border-color:#fff6" id="back">Zurück</button></div>`+
+   rows.map((r,j)=>{const off=r.at>S.end;return `<div class="stop ${off?'off':''}" tabindex="0" data-j="${j}"><span class="t" style="font-weight:800;font-variant-numeric:tabular-nums">${hm(r.at)}</span><span>${esc(r.name)}</span><span class="km">${r.c&&S.start.c?km(S.start.c,r.c).toFixed(1)+' km':''}</span></div>`}).join('');
+  $('back').onclick=()=>{previewLayer.clearLayers();drawRoute();renderDeps(true)};
+  b.querySelectorAll('.stop:not(.off)').forEach(el=>{const f=()=>alight(rows[+el.dataset.j]);el.onclick=f;el.onkeydown=e=>{if(e.key==='Enter')f()}});
+  b.scrollIntoView({behavior:'smooth',block:'start'});
+}
+
+function alight(r){
+  const x=chosen;
+  if(!r.id)return;
+  const leg={line:x.category+' '+(x.number||''),cat:x.category,num:x.number,op:x.operator||'',to:{id:r.id,name:r.name,c:r.c},from:S.pos,dir:x.to,dep:x.stop.departureTimestamp,arr:r.at,km:r.acc,path:r.path};
+  animateVehicle(r.path,leg.cat,leg.op,()=>{
+    S.legs.push(leg);S.pos=leg.to;S.now=r.at;
+    recompute();
+    if(S.now>=S.end-60)S.done=true;
+    save();show();
+  });
+}
+
+function renderLog(){
+  $('log').innerHTML=S.legs.length?S.legs.map(l=>`<li><span class="tt">${hm(l.dep)}–${hm(l.arr)}</span><span><span class="vico">${vSvg(l.cat,l.op,24,18)}</span> ${badge({category:l.cat,number:l.num,operator:l.op})} ${esc(l.from.name)} → <b>${esc(l.to.name)}</b></span><span class="tt">${l.km.toFixed(1)} km</span></li>`).join(''):'<li><span></span><span style="color:var(--mute)">Noch keine Fahrt. Wähle oben eine Abfahrt.</span><span></span></li>';
+  $('undo').disabled=!S.legs.length;
+}
+
+function renderEnd(){
+  const d=curD(),mins=Math.round((S.now-S.t0)/60);
+  const txt=`Bimbim 🔔 ${S.start.name} → ${S.pos.name}: ${d.toFixed(1)} km Luftlinie, ${(S.tot||0).toFixed(0)} km gefahren, ${S.legs.length} Fahrten (${S.modes.map(m=>MODES.find(x=>x[0]===m)[1]).join(', ')}${S.regio?', nur Regionalverkehr':''})`;
+  $('endp').innerHTML=`<div class="end"><h2>Endstation: ${esc(S.pos.name)}</h2><div class="big">${d.toFixed(1)} km</div><p>Luftlinie vom Start in ${esc(S.start.name)} · ${(S.tot||0).toFixed(0)} km gefahren · ${S.legs.length} Fahrten · ${Math.floor(mins/60)} h ${mins%60} min unterwegs<br>Weitester Punkt: ${S.maxD.toFixed(1)} km</p>
+  <div class="actions" style="justify-content:center"><button id="copy">Resultat kopieren</button><button class="sec" id="again">Neue Fahrt</button>${S.now<S.end?'<button class="sec" id="cont">Doch weiterfahren</button>':''}</div><p id="cpd" style="font-size:13px;color:var(--mute)"></p></div>`;
+  $('copy').onclick=async()=>{try{await navigator.clipboard.writeText(txt);$('cpd').textContent='Kopiert.'}catch(e){$('cpd').textContent=txt}};
+  $('again').onclick=()=>{S=null;save();show()};
+  const c=$('cont');if(c)c.onclick=()=>{S.done=false;save();show()};
+}
+
+show();
+}
+</script>
+</body>
+</html>
