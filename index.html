@@ -22,8 +22,11 @@ main{max-width:1400px;margin:0 auto;padding:12px;display:grid;gap:12px}
 .map-col,.side-col{display:grid;gap:12px;min-width:0}
 .map-wrap{position:relative}
 #map{height:min(50vh,460px);border-radius:12px;border:1px solid var(--line)}
-.map-hud{position:absolute;top:10px;right:10px;z-index:500;display:flex;gap:6px;flex-wrap:wrap}
-.map-hud button{padding:8px 12px;min-height:38px;font-size:14px;box-shadow:0 2px 8px #0003}
+.map-hud{position:absolute;top:10px;right:10px;left:54px;z-index:500;display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end;pointer-events:none}
+.map-hud button{pointer-events:auto;padding:6px 10px;min-height:34px;font-size:13px;box-shadow:0 2px 8px #0003}
+.near-btn{background:var(--card);color:var(--ink);border:1px solid var(--line);font-weight:600;max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.near-btn:hover{border-color:#16a34a}
+.near-btn small{opacity:.75;font-weight:400}
 .dpad{position:absolute;bottom:14px;right:14px;z-index:500;display:grid;grid-template-columns:repeat(3,40px);grid-template-rows:repeat(3,40px);gap:4px}
 .dpad button{min-height:40px;padding:0;border-radius:10px;background:#1b2a5ce6;color:#fff;font-size:16px;display:grid;place-items:center;box-shadow:0 2px 8px #0004;user-select:none;-webkit-user-select:none;touch-action:none}
 .dpad button:active{background:var(--red)}
@@ -78,6 +81,15 @@ button:focus-visible,.chip:focus-within,li:focus-visible{outline:3px solid #2b6c
 .foot a{color:inherit}
 .hidden{display:none!important}
 .spin{display:inline-block;width:14px;height:14px;border:2px solid #fff6;border-top-color:#fff;border-radius:50%;animation:r 1s linear infinite;vertical-align:-2px}
+/* Fleet modal */
+.modal-bg{position:fixed;inset:0;z-index:1000;background:#0009;display:grid;place-items:center;padding:16px}
+.modal{background:var(--card);color:var(--ink);border:1px solid var(--line);border-radius:14px;max-width:860px;width:100%;max-height:88vh;overflow:auto;padding:18px;box-shadow:0 16px 40px #0006}
+.modal-h{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:12px}
+.modal-h h2{margin:0;font-size:20px}
+.fleet-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:10px;margin:8px 0 18px}
+.fleet-card{background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:12px 10px;display:grid;justify-items:center;gap:6px;text-align:center}
+.fleet-card b{font-size:13px}
+.fleet-card small{font-size:11px;color:var(--mute)}
 @keyframes r{to{transform:rotate(360deg)}}
 @media(prefers-reduced-motion:reduce){.spin{animation:none}}
 @media(min-width:960px){
@@ -104,6 +116,7 @@ button:focus-visible,.chip:focus-within,li:focus-visible{outline:3px solid #2b6c
       <div class="map-wrap">
         <div id="map"></div>
         <div class="map-hud hidden" id="mapHud">
+          <span id="nearBtns" style="display:contents"></span>
           <button class="walk-btn" id="walkToggle" title="Mit WASD oder Pfeiltasten zu einer nahen Haltestelle laufen">🚶 Zu Fuss</button>
         </div>
         <div class="dpad hidden" id="dpad" aria-label="Steuerkreuz">
@@ -154,8 +167,18 @@ button:focus-visible,.chip:focus-within,li:focus-visible{outline:3px solid #2b6c
     </div>
     <ul class="log" id="log"></ul>
   </section>
-  <div class="foot">Fahrplandaten: <a href="https://transport.opendata.ch" target="_blank" rel="noopener">transport.opendata.ch</a> (opentransportdata.swiss) · Karte © swisstopo · Idee: <a href="https://edjefferson.com/dingding/" target="_blank" rel="noopener">Ding Ding</a></div>
+  <div class="foot">Fahrplandaten: <a href="https://transport.opendata.ch" target="_blank" rel="noopener">transport.opendata.ch</a> (opentransportdata.swiss) · Karte © swisstopo · Idee: <a href="https://edjefferson.com/dingding/" target="_blank" rel="noopener">Ding Ding</a> · <a href="#" id="openFleet">Fahrzeug-Bibliothek</a></div>
 </main>
+
+<div class="modal-bg hidden" id="fleetModal" role="dialog" aria-modal="true" aria-label="Fahrzeug-Bibliothek">
+  <div class="modal">
+    <div class="modal-h">
+      <h2>🚆 Fahrzeug-Bibliothek</h2>
+      <button class="sec" id="closeFleet" style="min-height:36px;padding:6px 12px">Schliessen</button>
+    </div>
+    <div id="fleetContent"></div>
+  </div>
+</div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
 <script>
@@ -180,24 +203,24 @@ const coord=c=>c&&c.x!=null&&c.y!=null?{lat:c.x,lon:c.y}:null;
 
 // ---------- Operator color profiles & Vehicle SVGs
 const OP_COLORS=[
-  [/^(PAG|PostAuto|PA)/i,      {bg:'#ffcc00',fg:'#111111',ac:'#111111'}],
-  [/^(SBB|CFF|FFS)/i,          {bg:'#eb0000',fg:'#ffffff',ac:'#ffffff'}],
-  [/^BLS/i,                    {bg:'#b5d334',fg:'#003366',ac:'#003366'}],
-  [/^RhB/i,                    {bg:'#e2001a',fg:'#ffffff',ac:'#ffd200'}],
-  [/^SOB/i,                    {bg:'#b87333',fg:'#ffffff',ac:'#1b2a5c'}],
-  [/^VBZ/i,                    {bg:'#0071b9',fg:'#ffffff',ac:'#ffffff'}],
-  [/^BVB/i,                    {bg:'#008c45',fg:'#ffffff',ac:'#ffffff'}],
-  [/^BLT/i,                    {bg:'#ffcc00',fg:'#c8102e',ac:'#c8102e'}],
-  [/^(SVB|Bernmobil)/i,        {bg:'#d9001b',fg:'#ffffff',ac:'#ffffff'}],
-  [/^RBS/i,                    {bg:'#ff6600',fg:'#ffffff',ac:'#111111'}],
-  [/^TPG/i,                    {bg:'#ff6600',fg:'#ffffff',ac:'#003366'}],
-  [/^(TL|tl)/i,                {bg:'#005ca9',fg:'#ffffff',ac:'#ffffff'}],
-  [/^VBL/i,                    {bg:'#0066b3',fg:'#ffffff',ac:'#ffd200'}],
-  [/^Thurbo/i,                 {bg:'#009fe3',fg:'#ffffff',ac:'#111111'}],
-  [/^(ZB|zb)/i,                {bg:'#e2001a',fg:'#ffffff',ac:'#ffffff'}],
-  [/^MGB/i,                    {bg:'#d4002a',fg:'#ffffff',ac:'#ffffff'}],
-  [/^STI/i,                    {bg:'#e30613',fg:'#ffffff',ac:'#ffffff'}],
-  [/^VBG/i,                    {bg:'#009ee3',fg:'#ffffff',ac:'#ffffff'}]
+  [/^(PAG|PostAuto|PA)/i,      {bg:'#ffcc00',fg:'#111111',ac:'#111111',label:'PostAuto (PAG)',sampleCat:'B',sampleNum:'101'}],
+  [/^(SBB|CFF|FFS)/i,          {bg:'#eb0000',fg:'#ffffff',ac:'#ffffff',label:'SBB CFF FFS',sampleCat:'IC',sampleNum:'1'}],
+  [/^BLS/i,                    {bg:'#b5d334',fg:'#003366',ac:'#003366',label:'BLS',sampleCat:'S',sampleNum:'3'}],
+  [/^RhB/i,                    {bg:'#e2001a',fg:'#ffffff',ac:'#ffd200',label:'Rhätische Bahn (RhB)',sampleCat:'R',sampleNum:'14'}],
+  [/^SOB/i,                    {bg:'#b87333',fg:'#ffffff',ac:'#1b2a5c',label:'Südostbahn (SOB)',sampleCat:'IR',sampleNum:'35'}],
+  [/^VBZ/i,                    {bg:'#0071b9',fg:'#ffffff',ac:'#ffffff',label:'VBZ Zürich',sampleCat:'T',sampleNum:'11'}],
+  [/^BVB/i,                    {bg:'#008c45',fg:'#ffffff',ac:'#ffffff',label:'BVB Basel',sampleCat:'T',sampleNum:'8'}],
+  [/^BLT/i,                    {bg:'#ffcc00',fg:'#c8102e',ac:'#c8102e',label:'BLT Baselland',sampleCat:'T',sampleNum:'10'}],
+  [/^(SVB|Bernmobil)/i,        {bg:'#d9001b',fg:'#ffffff',ac:'#ffffff',label:'Bernmobil (SVB)',sampleCat:'B',sampleNum:'28'}],
+  [/^RBS/i,                    {bg:'#ff6600',fg:'#ffffff',ac:'#111111',label:'RBS',sampleCat:'S',sampleNum:'7'}],
+  [/^TPG/i,                    {bg:'#ff6600',fg:'#ffffff',ac:'#003366',label:'TPG Genève',sampleCat:'T',sampleNum:'15'}],
+  [/^(TL|tl)/i,                {bg:'#005ca9',fg:'#ffffff',ac:'#ffffff',label:'tl Lausanne',sampleCat:'B',sampleNum:'1'}],
+  [/^VBL/i,                    {bg:'#0066b3',fg:'#ffffff',ac:'#ffd200',label:'vbl Luzern',sampleCat:'B',sampleNum:'2'}],
+  [/^Thurbo/i,                 {bg:'#009fe3',fg:'#ffffff',ac:'#111111',label:'Thurbo',sampleCat:'S',sampleNum:'14'}],
+  [/^(ZB|zb)/i,                {bg:'#e2001a',fg:'#ffffff',ac:'#ffffff',label:'Zentralbahn (zb)',sampleCat:'IR',sampleNum:'PE'}],
+  [/^MGB/i,                    {bg:'#d4002a',fg:'#ffffff',ac:'#ffffff',label:'Matterhorn Gotthard Bahn',sampleCat:'R',sampleNum:'42'}],
+  [/^STI/i,                    {bg:'#e30613',fg:'#ffffff',ac:'#ffffff',label:'STI Thun',sampleCat:'B',sampleNum:'1'}],
+  [/^VBG/i,                    {bg:'#009ee3',fg:'#ffffff',ac:'#ffffff',label:'VBG Glattal',sampleCat:'T',sampleNum:'12'}]
 ];
 
 function vKind(cat){
@@ -233,6 +256,29 @@ function vSvg(cat,op,w=30,h=22){
   if(k==='cable')return `<svg width="${w}" height="${h}" viewBox="0 0 36 24"><line x1="2" y1="5" x2="34" y2="3" stroke="#94a3b8" stroke-width="1.6"/><line x1="18" y1="4" x2="18" y2="9" stroke="#475569" stroke-width="1.6"/><rect x="10" y="9" width="16" height="12" rx="3" fill="${bg}" stroke="${stroke}" stroke-width="1.3"/><rect x="13" y="11.5" width="10" height="5" rx="1" fill="#e2e8f0"/></svg>`;
   return `<svg width="${w}" height="${h}" viewBox="0 0 36 24"><rect x="3" y="6" width="30" height="12" rx="3" fill="${bg}" stroke="${stroke}" stroke-width="1.3"/><rect x="6" y="9" width="7" height="4.5" rx="1" fill="#1e293b"/><rect x="15" y="9" width="7" height="4.5" rx="1" fill="#1e293b"/><rect x="24" y="9" width="6" height="4.5" rx="1" fill="#1e293b"/><line x1="3" y1="15.5" x2="33" y2="15.5" stroke="${ac}" stroke-width="1.6"/><circle cx="10" cy="19.5" r="2.2" fill="#222"/><circle cx="26" cy="19.5" r="2.2" fill="#222"/></svg>`;
 }
+
+// ---------- Fleet Library Modal
+function openFleet(){
+  const baseTypes=[
+    ['IC','Fernverkehr','Standard (IC, EC, IR)'],
+    ['S','Regionalzug','Standard (S, R, RE)'],
+    ['B','Bus','Standard (Bus / NFB)'],
+    ['T','Tram','Standard (Tram)'],
+    ['BAT','Schiff','Kursschiff (BAT)'],
+    ['PB','Seilbahn','Luftseilbahn / Standseilbahn'],
+    ['WALK','Fussweg','Zu Fuss unterwegs']
+  ];
+  const baseHtml=baseTypes.map(([cat,name,sub])=>`<div class="fleet-card">${vSvg(cat,'',54,38)}<b>${esc(name)}</b><small>${esc(sub)}</small></div>`).join('');
+  const opHtml=OP_COLORS.map(([re,c])=>{
+    const opKey=c.label.split(' ')[0].replace(/[()]/g,'');
+    return `<div class="fleet-card">${vSvg(c.sampleCat,opKey,54,38)}<span class="badge" style="background:${c.bg};color:${c.fg}">${esc(c.sampleCat==='B'||c.sampleCat==='T'?c.sampleNum:c.sampleCat+' '+c.sampleNum)}</span><b>${esc(c.label)}</b></div>`;
+  }).join('');
+  $('fleetContent').innerHTML=`<h3 style="margin:4px 0 8px;font-size:15px">Fahrzeug-Typen (Standard)</h3><div class="fleet-grid">${baseHtml}</div><h3 style="margin:4px 0 8px;font-size:15px">Betreiber-Farbprofile (${OP_COLORS.length})</h3><div class="fleet-grid">${opHtml}</div>`;
+  $('fleetModal').classList.remove('hidden');
+}
+$('openFleet').onclick=e=>{e.preventDefault();openFleet()};
+$('closeFleet').onclick=()=>$('fleetModal').classList.add('hidden');
+$('fleetModal').onclick=e=>{if(e.target===$('fleetModal'))$('fleetModal').classList.add('hidden')};
 
 let S=null;
 let picked=null, deps=[], chosen=null, busy=false;
@@ -278,6 +324,43 @@ function animateVehicle(path,cat,op,done){
   requestAnimationFrame(step);
 }
 
+// ---------- Quick Nearby Station Buttons (next to "Zu Fuss")
+function transferSecs(dM){
+  if(dM<50)return 0;
+  if(dM<=120)return 60;
+  return Math.max(120, Math.round(((dM/1000)/4.8)*3600));
+}
+
+async function loadQuickNearby(){
+  const box=$('nearBtns');
+  box.innerHTML='';
+  if(!S||S.done||walk.on||!S.pos.c)return;
+  const forId=S.pos.id||S.pos.name;
+  try{
+    const r=await fetch(`${API}locations?type=station&x=${S.pos.c.lat.toFixed(5)}&y=${S.pos.c.lon.toFixed(5)}`);
+    const j=await r.json();
+    if(!S||S.done||walk.on||(S.pos.id||S.pos.name)!==forId)return;
+    const list=(j.stations||[])
+      .filter(s=>s.id&&s.coordinate&&s.coordinate.x!=null&&s.id!==S.pos.id&&s.name!==S.pos.name)
+      .map(s=>{const c=coord(s.coordinate);const dM=Math.round(km(S.pos.c,c)*1000);return {id:s.id,name:s.name,c,dM,sec:transferSecs(dM)}})
+      .filter(s=>s.dM<=500)
+      .sort((a,b)=>a.dM-b.dM)
+      .slice(0,4);
+    box.innerHTML=list.map((st,i)=>`<button class="near-btn" data-qi="${i}" title="Direkt wechseln zu ${esc(st.name)} (${st.dM} m, ${Math.round(st.sec/60)} min)">⇄ ${esc(st.name)} <small>(${st.dM}m · ${Math.round(st.sec/60)}')</small></button>`).join('');
+    box.querySelectorAll('button').forEach(btn=>{
+      btn.onclick=()=>{
+        const st=list[+btn.dataset.qi];
+        const arr=Math.min(S.end,S.now+st.sec);
+        const leg={walk:true,line:'Umstieg',cat:'WALK',num:'',op:'',from:S.pos,to:{id:st.id,name:st.name,c:st.c},dir:st.name,dep:S.now,arr,km:st.dM/1000,path:[S.pos.c,st.c]};
+        S.legs.push(leg);S.pos=leg.to;S.now=arr;
+        recompute();
+        if(S.now>=S.end-60)S.done=true;
+        save();show();
+      };
+    });
+  }catch(e){}
+}
+
 // ---------- Free Walking Mode (WASD + 100m clickable radius)
 const walk={on:false,pos:null,path:[],dist:0,keys:{},near:[],lastFetch:null,marker:null,circle:null,raf:0,lastT:0};
 const WALK_RADIUS_M=100;
@@ -289,6 +372,7 @@ function toggleWalk(force){
   walk.on=next;
   $('walkToggle').classList.toggle('on',walk.on);
   $('walkToggle').textContent=walk.on?'🚶 Laufen beenden':'🚶 Zu Fuss';
+  $('nearBtns').innerHTML='';
   $('walkBar').classList.toggle('hidden',!walk.on);
   $('dpad').classList.toggle('hidden',!walk.on);
   $('board').classList.toggle('hidden',walk.on||S.done);
@@ -311,6 +395,7 @@ function toggleWalk(force){
   }else{
     cancelAnimationFrame(walk.raf);
     drawRoute();
+    loadQuickNearby();
   }
 }
 
@@ -386,7 +471,7 @@ function renderNearby(){
 
 function enterWalkStop(st){
   const totalKm=Math.max(walk.dist, km(S.pos.c,st.c));
-  const walkSec=Math.max(60, Math.round((totalKm/4.8)*3600));
+  const walkSec=transferSecs(Math.round(totalKm*1000));
   const arr=Math.min(S.end, S.now+walkSec);
   const leg={walk:true,line:'Fussweg',cat:'WALK',num:'',op:'',from:S.pos,to:st,dir:st.name,dep:S.now,arr,km:totalKm,path:walk.path.concat([st.c])};
   S.legs.push(leg);S.pos=st;S.now=arr;
@@ -399,6 +484,7 @@ function enterWalkStop(st){
 // Keyboard & D-Pad bindings
 const KEYMAP={w:'u',ArrowUp:'u',s:'d',ArrowDown:'d',a:'l',ArrowLeft:'l',d:'r',ArrowRight:'r'};
 window.addEventListener('keydown',e=>{
+  if(e.key==='Escape'&&!$('fleetModal').classList.contains('hidden')){$('fleetModal').classList.add('hidden');return}
   if(!walk.on)return;
   if(document.activeElement&&/INPUT|TEXTAREA/.test(document.activeElement.tagName))return;
   const dir=KEYMAP[e.key]||KEYMAP[e.key.toLowerCase()];
@@ -483,9 +569,9 @@ function show(){
   $('mapHud').classList.toggle('hidden',!on||S.done);
   $('board').classList.toggle('hidden',!on||S.done||walk.on);$('endp').classList.toggle('hidden',!on||!S.done);
   setTimeout(()=>map.invalidateSize(),50);
-  if(!on){if(load())$('resume').classList.remove('hidden');else $('resume').classList.add('hidden');return}
+  if(!on){$('nearBtns').innerHTML='';if(load())$('resume').classList.remove('hidden');else $('resume').classList.add('hidden');return}
   renderLog();
-  if(S.done)renderEnd();else if(!walk.on){chosen=null;loadDeps(S.now)}
+  if(S.done)renderEnd();else if(!walk.on){chosen=null;loadDeps(S.now);loadQuickNearby()}
 }
 
 function badge(j){
@@ -510,7 +596,7 @@ async function loadDeps(from,append){
     list=list.filter(x=>{const vk=vKind(x.category||'');if(vk==='long')return allowLong;if(vk==='train')return allowRegio;return true});
     list=list.filter(x=>(x.passList||[]).length>1);
     if(append){const seen=new Set(deps.map(k));list=list.filter(x=>!seen.has(k(x)));deps=deps.concat(list)}else deps=list;
-    if(j.station&&j.station.coordinate&&!S.pos.c){S.pos.c=coord(j.station.coordinate);if(!S.start.c&&!S.legs.length)S.start.c=S.pos.c;save();drawRoute()}
+    if(j.station&&j.station.coordinate&&!S.pos.c){S.pos.c=coord(j.station.coordinate);if(!S.start.c&&!S.legs.length)S.start.c=S.pos.c;save();drawRoute();loadQuickNearby()}
     renderDeps(j.stationboard&&j.stationboard.length);
   }catch(e){b.innerHTML=`<div class="bh"><h2>${esc(S.pos.name)}</h2></div><div class="msg">Fahrplan-API nicht erreichbar. <button class="sec" style="color:#fff" id="retry">Nochmals</button></div>`;$('retry').onclick=()=>loadDeps(from)}
   busy=false;
