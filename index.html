@@ -207,7 +207,7 @@ const OP_COLORS=[
   [/^(SBB|CFF|FFS)/i,          {bg:'#eb0000',fg:'#ffffff',ac:'#ffffff',label:'SBB CFF FFS',sampleCat:'IC',sampleNum:'1'}],
   [/^BLS/i,                    {bg:'#b5d334',fg:'#003366',ac:'#003366',label:'BLS',sampleCat:'S',sampleNum:'3'}],
   [/^RhB/i,                    {bg:'#e2001a',fg:'#ffffff',ac:'#ffd200',label:'Rhätische Bahn (RhB)',sampleCat:'R',sampleNum:'14'}],
-  [/^SOB/i,                    {bg:'#b87333',fg:'#ffffff',ac:'#1b2a5c',label:'Südostbahn (SOB)',sampleCat:'IR',sampleNum:'35'}],
+  [/^SOB/i,                    {bg:'#b87333',fg:'#ffffff',ac:'#111111',regio:{bg:'#d1d5db',fg:'#111111',ac:'#eb0000'},label:'Südostbahn (SOB) – FV',regioLabel:'Südostbahn (SOB) – Regio',sampleCat:'IR',sampleNum:'35'}],
   [/^VBZ/i,                    {bg:'#0071b9',fg:'#ffffff',ac:'#ffffff',label:'VBZ Zürich',sampleCat:'T',sampleNum:'11'}],
   [/^BVB/i,                    {bg:'#008c45',fg:'#ffffff',ac:'#ffffff',label:'BVB Basel',sampleCat:'T',sampleNum:'8'}],
   [/^BLT/i,                    {bg:'#ffcc00',fg:'#c8102e',ac:'#c8102e',label:'BLT Baselland',sampleCat:'T',sampleNum:'10'}],
@@ -215,12 +215,12 @@ const OP_COLORS=[
   [/^RBS/i,                    {bg:'#ff6600',fg:'#ffffff',ac:'#111111',label:'RBS',sampleCat:'S',sampleNum:'7'}],
   [/^TPG/i,                    {bg:'#ff6600',fg:'#ffffff',ac:'#003366',label:'TPG Genève',sampleCat:'T',sampleNum:'15'}],
   [/^(TL|tl)/i,                {bg:'#005ca9',fg:'#ffffff',ac:'#ffffff',label:'tl Lausanne',sampleCat:'B',sampleNum:'1'}],
-  [/^VBL/i,                    {bg:'#0066b3',fg:'#ffffff',ac:'#ffd200',label:'vbl Luzern',sampleCat:'B',sampleNum:'2'}],
-  [/^Thurbo/i,                 {bg:'#009fe3',fg:'#ffffff',ac:'#111111',label:'Thurbo',sampleCat:'S',sampleNum:'14'}],
+  [/^VBL/i,                    {bg:'#ffffff',fg:'#0066b3',ac:'#0066b3',label:'vbl Luzern',sampleCat:'B',sampleNum:'2'}],
+  [/^Thurbo/i,                 {bg:'#ffffff',fg:'#eb0000',ac:'#eb0000',label:'Thurbo',sampleCat:'S',sampleNum:'14'}],
   [/^(ZB|zb)/i,                {bg:'#e2001a',fg:'#ffffff',ac:'#ffffff',label:'Zentralbahn (zb)',sampleCat:'IR',sampleNum:'PE'}],
   [/^MGB/i,                    {bg:'#d4002a',fg:'#ffffff',ac:'#ffffff',label:'Matterhorn Gotthard Bahn',sampleCat:'R',sampleNum:'42'}],
-  [/^STI/i,                    {bg:'#e30613',fg:'#ffffff',ac:'#ffffff',label:'STI Thun',sampleCat:'B',sampleNum:'1'}],
-  [/^VBG/i,                    {bg:'#009ee3',fg:'#ffffff',ac:'#ffffff',label:'VBG Glattal',sampleCat:'T',sampleNum:'12'}]
+  [/^STI/i,                    {bg:'#ffd200',fg:'#111111',ac:'#111111',label:'STI Thun',sampleCat:'B',sampleNum:'1'}],
+  [/^VBG/i,                    {bg:'#ffffff',fg:'#0071b9',ac:'#0071b9',label:'VBG Glattal',sampleCat:'T',sampleNum:'12'}]
 ];
 
 function vKind(cat){
@@ -236,7 +236,14 @@ function vKind(cat){
 function vStyle(cat,op){
   const k=vKind(cat);
   if(k==='walk')return {k,bg:'#16a34a',fg:'#ffffff',ac:'#ffffff'};
-  if(op){for(const [re,col] of OP_COLORS){if(re.test(op))return {k,...col}}}
+  if(op){
+    for(const [re,col] of OP_COLORS){
+      if(re.test(op)){
+        if(col.regio&&k!=='long')return {k,...col.regio};
+        return {k,...col};
+      }
+    }
+  }
   if(k==='bus')return {k,bg:'#ffd200',fg:'#111111',ac:'#111111'};
   if(k==='tram')return {k,bg:'#0088cc',fg:'#ffffff',ac:'#ffffff'};
   if(k==='ship')return {k,bg:'#0077b6',fg:'#ffffff',ac:'#90e0ef'};
@@ -249,12 +256,12 @@ function vSvg(cat,op,w=30,h=22){
   const {k,bg,ac}=vStyle(cat,op);
   const stroke='#111';
   if(k==='walk')return `<svg width="${w}" height="${h}" viewBox="0 0 24 24"><circle cx="12" cy="5" r="2.5" fill="${bg}"/><path d="M9 21l2-6 3 2 2 4m-5-11l-3 3m3-3l3 2 2-1" stroke="${bg}" stroke-width="2.2" stroke-linecap="round" fill="none"/></svg>`;
-  if(k==='bus')return `<svg width="${w}" height="${h}" viewBox="0 0 36 24"><rect x="3" y="5" width="30" height="13" rx="3" fill="${bg}" stroke="${stroke}" stroke-width="1.3"/><rect x="6" y="8" width="6" height="5" rx="1" fill="#1e293b"/><rect x="14" y="8" width="6" height="5" rx="1" fill="#1e293b"/><rect x="22" y="8" width="8" height="5" rx="1" fill="#1e293b"/><line x1="3" y1="15" x2="33" y2="15" stroke="${ac}" stroke-width="1.5"/><circle cx="10" cy="19" r="2.6" fill="#222"/><circle cx="26" cy="19" r="2.6" fill="#222"/></svg>`;
-  if(k==='tram')return `<svg width="${w}" height="${h}" viewBox="0 0 36 24"><path d="M13 4l5-2.5L23 4M18 1.5V6" stroke="#94a3b8" stroke-width="1.4" fill="none"/><rect x="3" y="6" width="30" height="12" rx="2.5" fill="${bg}" stroke="${stroke}" stroke-width="1.3"/><rect x="6" y="9" width="5" height="5" rx=".8" fill="#e2e8f0"/><rect x="13" y="9" width="10" height="5" rx=".8" fill="#e2e8f0"/><rect x="25" y="9" width="5" height="5" rx=".8" fill="#e2e8f0"/><circle cx="9" cy="19" r="2" fill="#222"/><circle cx="27" cy="19" r="2" fill="#222"/></svg>`;
+  if(k==='bus')return `<svg width="${w}" height="${h}" viewBox="0 0 36 24"><rect x="3" y="5" width="30" height="13" rx="3" fill="${bg}" stroke="${stroke}" stroke-width="1.3"/><rect x="6" y="8" width="6" height="5" rx="1" fill="#1e293b"/><rect x="14" y="8" width="6" height="5" rx="1" fill="#1e293b"/><rect x="22" y="8" width="8" height="5" rx="1" fill="#1e293b"/><line x1="3" y1="15.5" x2="33" y2="15.5" stroke="${ac}" stroke-width="1.8"/><circle cx="10" cy="19" r="2.6" fill="#222"/><circle cx="26" cy="19" r="2.6" fill="#222"/></svg>`;
+  if(k==='tram')return `<svg width="${w}" height="${h}" viewBox="0 0 36 24"><path d="M13 4l5-2.5L23 4M18 1.5V6" stroke="#94a3b8" stroke-width="1.4" fill="none"/><rect x="3" y="6" width="30" height="12" rx="2.5" fill="${bg}" stroke="${stroke}" stroke-width="1.3"/><rect x="6" y="9" width="5" height="4.5" rx=".8" fill="#1e293b"/><rect x="13" y="9" width="10" height="4.5" rx=".8" fill="#1e293b"/><rect x="25" y="9" width="5" height="4.5" rx=".8" fill="#1e293b"/><line x1="3" y1="15.5" x2="33" y2="15.5" stroke="${ac}" stroke-width="1.8"/><circle cx="9" cy="19" r="2" fill="#222"/><circle cx="27" cy="19" r="2" fill="#222"/></svg>`;
   if(k==='long')return `<svg width="${w}" height="${h}" viewBox="0 0 36 24"><path d="M2 15 L6 7 H30 L34 15 V18 H2 Z" fill="${bg}" stroke="${stroke}" stroke-width="1.3"/><rect x="8" y="9" width="20" height="4" rx="1" fill="#1e293b"/><line x1="3" y1="15.5" x2="33" y2="15.5" stroke="${ac}" stroke-width="1.8"/><circle cx="9" cy="19.5" r="2" fill="#222"/><circle cx="27" cy="19.5" r="2" fill="#222"/></svg>`;
   if(k==='ship')return `<svg width="${w}" height="${h}" viewBox="0 0 36 24"><path d="M4 14h28l-3 6H7z" fill="${bg}" stroke="${stroke}" stroke-width="1.3"/><rect x="10" y="8" width="16" height="6" rx="1.5" fill="#fff" stroke="${stroke}" stroke-width="1.2"/><rect x="14" y="10" width="8" height="2.5" fill="#1e293b"/><path d="M3 21.5c3-1.5 6 1.5 9 0s6 1.5 9 0 6 1.5 9 0" stroke="#38bdf8" stroke-width="1.6" fill="none"/></svg>`;
   if(k==='cable')return `<svg width="${w}" height="${h}" viewBox="0 0 36 24"><line x1="2" y1="5" x2="34" y2="3" stroke="#94a3b8" stroke-width="1.6"/><line x1="18" y1="4" x2="18" y2="9" stroke="#475569" stroke-width="1.6"/><rect x="10" y="9" width="16" height="12" rx="3" fill="${bg}" stroke="${stroke}" stroke-width="1.3"/><rect x="13" y="11.5" width="10" height="5" rx="1" fill="#e2e8f0"/></svg>`;
-  return `<svg width="${w}" height="${h}" viewBox="0 0 36 24"><rect x="3" y="6" width="30" height="12" rx="3" fill="${bg}" stroke="${stroke}" stroke-width="1.3"/><rect x="6" y="9" width="7" height="4.5" rx="1" fill="#1e293b"/><rect x="15" y="9" width="7" height="4.5" rx="1" fill="#1e293b"/><rect x="24" y="9" width="6" height="4.5" rx="1" fill="#1e293b"/><line x1="3" y1="15.5" x2="33" y2="15.5" stroke="${ac}" stroke-width="1.6"/><circle cx="10" cy="19.5" r="2.2" fill="#222"/><circle cx="26" cy="19.5" r="2.2" fill="#222"/></svg>`;
+  return `<svg width="${w}" height="${h}" viewBox="0 0 36 24"><rect x="3" y="6" width="30" height="12" rx="3" fill="${bg}" stroke="${stroke}" stroke-width="1.3"/><rect x="6" y="9" width="7" height="4.5" rx="1" fill="#1e293b"/><rect x="15" y="9" width="7" height="4.5" rx="1" fill="#1e293b"/><rect x="24" y="9" width="6" height="4.5" rx="1" fill="#1e293b"/><line x1="3" y1="15.5" x2="33" y2="15.5" stroke="${ac}" stroke-width="1.8"/><circle cx="10" cy="19.5" r="2.2" fill="#222"/><circle cx="26" cy="19.5" r="2.2" fill="#222"/></svg>`;
 }
 
 // ---------- Fleet Library Modal
@@ -269,11 +276,15 @@ function openFleet(){
     ['WALK','Fussweg','Zu Fuss unterwegs']
   ];
   const baseHtml=baseTypes.map(([cat,name,sub])=>`<div class="fleet-card">${vSvg(cat,'',54,38)}<b>${esc(name)}</b><small>${esc(sub)}</small></div>`).join('');
-  const opHtml=OP_COLORS.map(([re,c])=>{
-    const opKey=c.label.split(' ')[0].replace(/[()]/g,'');
-    return `<div class="fleet-card">${vSvg(c.sampleCat,opKey,54,38)}<span class="badge" style="background:${c.bg};color:${c.fg}">${esc(c.sampleCat==='B'||c.sampleCat==='T'?c.sampleNum:c.sampleCat+' '+c.sampleNum)}</span><b>${esc(c.label)}</b></div>`;
-  }).join('');
-  $('fleetContent').innerHTML=`<h3 style="margin:4px 0 8px;font-size:15px">Fahrzeug-Typen (Standard)</h3><div class="fleet-grid">${baseHtml}</div><h3 style="margin:4px 0 8px;font-size:15px">Betreiber-Farbprofile (${OP_COLORS.length})</h3><div class="fleet-grid">${opHtml}</div>`;
+  const opCards=[];
+  OP_COLORS.forEach(([re,c])=>{
+    const opKey=c.label.includes('SOB')?'SOB':c.label.split(' ')[0].replace(/[()]/g,'');
+    opCards.push(`<div class="fleet-card">${vSvg(c.sampleCat,opKey,54,38)}<span class="badge" style="background:${c.bg};color:${c.fg};border:1px solid #0002">${esc(c.sampleCat==='B'||c.sampleCat==='T'?c.sampleNum:c.sampleCat+' '+c.sampleNum)}</span><b>${esc(c.label)}</b></div>`);
+    if(c.regio){
+      opCards.push(`<div class="fleet-card">${vSvg('S',opKey,54,38)}<span class="badge" style="background:${c.regio.bg};color:${c.regio.fg};border:1px solid #0002">S 4</span><b>${esc(c.regioLabel)}</b></div>`);
+    }
+  });
+  $('fleetContent').innerHTML=`<h3 style="margin:4px 0 8px;font-size:15px">Fahrzeug-Typen (Standard)</h3><div class="fleet-grid">${baseHtml}</div><h3 style="margin:4px 0 8px;font-size:15px">Betreiber-Farbprofile (${opCards.length})</h3><div class="fleet-grid">${opCards.join('')}</div>`;
   $('fleetModal').classList.remove('hidden');
 }
 $('openFleet').onclick=e=>{e.preventDefault();openFleet()};
